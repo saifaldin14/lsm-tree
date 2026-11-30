@@ -1,0 +1,19 @@
+2026-11-30T09:00:15-05:00
+malphite
+ 09:00:15 up 57 days, 20:50,  8 users,  load average: 0.67, 0.38, 0.17
+/dev/nvme0n1p2[/rootfs] btrfs
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/nvme0n1p2  477G  429G   48G  91% /
+NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition, 595.71.05, 00000000:19:00.0
+NAME      SIZE MODEL
+nvme0n1 476.9G KXG60ZNV512G TOSHIBA
+CPU(s):                                  20
+Model name:                              Intel(R) Xeon(R) Silver 4210R CPU @ 2.40GHz
+Thread(s) per core:                      2
+Core(s) per socket:                      10
+LSM_ENABLE_CUDA:BOOL=ON
+LSM_ROCKSDB_PORTABLE:STRING=0
+82dce108db8813035c3585761c09d728f28a1b7aeeb1336c3cbc9945b364ff66  /tmp/sa29ali/lsm-e/build/e-cuda/lsm_system_bench
+0178e1d65093b61f7af10d37ae20bceb735489e8ba0f3f1dcb32b6ae5abc6783  /tmp/sa29ali/x8/golden-50m.json
+27aa52263cd7bf179637637188a8cb49625205afd05cf835b184fb4ea88b80d3  configs/system/nvme-l0-pilot.json
+2c82f6e2d2d4ff822217ef2335e17d758dd71fbf105893241025ff8484324f22  results/system_campaign.py

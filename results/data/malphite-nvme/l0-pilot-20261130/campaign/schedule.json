@@ -1,0 +1,274 @@
+[
+ {
+  "design": "full",
+  "mode": "cuda_merge",
+  "cores": 8,
+  "workload": "uniform-50r50w",
+  "flags": {
+   "l0-trigger": 4,
+   "read-percent": 50,
+   "batch-size": 1,
+   "threads": 8,
+   "background-jobs": 4,
+   "subcompactions": 1,
+   "pipelined-write": false,
+   "adaptive-yield": true
+  },
+  "block": 0
+ },
+ {
+  "design": "full",
+  "mode": "cuda_merge",
+  "cores": 8,
+  "workload": "uniform-50r50w",
+  "flags": {
+   "l0-trigger": 16,
+   "read-percent": 50,
+   "batch-size": 1,
+   "threads": 8,
+   "background-jobs": 4,
+   "subcompactions": 1,
+   "pipelined-write": false,
+   "adaptive-yield": true
+  },
+  "block": 0
+ },
+ {
+  "design": "native",
+  "mode": "native_cpu",
+  "cores": 8,
+  "workload": "write-only",
+  "flags": {
+   "l0-trigger": 16,
+   "read-percent": 0,
+   "batch-size": 100,
+   "threads": 16,
+   "background-jobs": 8,
+   "subcompactions": 8,
+   "pipelined-write": true,
+   "adaptive-yield": false
+  },
+  "block": 0
+ },
+ {
+  "design": "full",
+  "mode": "cuda_merge",
+  "cores": 8,
+  "workload": "write-only",
+  "flags": {
+   "l0-trigger": 16,
+   "read-percent": 0,
+   "batch-size": 100,
+   "threads": 16,
+   "background-jobs": 8,
+   "subcompactions": 4,
+   "pipelined-write": true,
+   "adaptive-yield": false
+  },
+  "block": 0
+ },
+ {
+  "design": "native",
+  "mode": "native_cpu",
+  "cores": 8,
+  "workload": "write-only",
+  "flags": {
+   "l0-trigger": 4,
+   "read-percent": 0,
+   "batch-size": 100,
+   "threads": 16,
+   "background-jobs": 8,
+   "subcompactions": 8,
+   "pipelined-write": true,
+   "adaptive-yield": false
+  },
+  "block": 0
+ },
+ {
+  "design": "native",
+  "mode": "native_cpu",
+  "cores": 8,
+  "workload": "uniform-50r50w",
+  "flags": {
+   "l0-trigger": 4,
+   "read-percent": 50,
+   "batch-size": 1,
+   "threads": 8,
+   "background-jobs": 4,
+   "subcompactions": 1,
+   "pipelined-write": false,
+   "adaptive-yield": true
+  },
+  "block": 0
+ },
+ {
+  "design": "full",
+  "mode": "cuda_merge",
+  "cores": 8,
+  "workload": "write-only",
+  "flags": {
+   "l0-trigger": 4,
+   "read-percent": 0,
+   "batch-size": 100,
+   "threads": 16,
+   "background-jobs": 8,
+   "subcompactions": 4,
+   "pipelined-write": true,
+   "adaptive-yield": false
+  },
+  "block": 0
+ },
+ {
+  "design": "native",
+  "mode": "native_cpu",
+  "cores": 8,
+  "workload": "uniform-50r50w",
+  "flags": {
+   "l0-trigger": 16,
+   "read-percent": 50,
+   "batch-size": 1,
+   "threads": 8,
+   "background-jobs": 4,
+   "subcompactions": 1,
+   "pipelined-write": false,
+   "adaptive-yield": true
+  },
+  "block": 0
+ },
+ {
+  "design": "native",
+  "mode": "native_cpu",
+  "cores": 8,
+  "workload": "write-only",
+  "flags": {
+   "l0-trigger": 16,
+   "read-percent": 0,
+   "batch-size": 100,
+   "threads": 16,
+   "background-jobs": 8,
+   "subcompactions": 8,
+   "pipelined-write": true,
+   "adaptive-yield": false
+  },
+  "block": 1
+ },
+ {
+  "design": "full",
+  "mode": "cuda_merge",
+  "cores": 8,
+  "workload": "write-only",
+  "flags": {
+   "l0-trigger": 16,
+   "read-percent": 0,
+   "batch-size": 100,
+   "threads": 16,
+   "background-jobs": 8,
+   "subcompactions": 4,
+   "pipelined-write": true,
+   "adaptive-yield": false
+  },
+  "block": 1
+ },
+ {
+  "design": "native",
+  "mode": "native_cpu",
+  "cores": 8,
+  "workload": "uniform-50r50w",
+  "flags": {
+   "l0-trigger": 4,
+   "read-percent": 50,
+   "batch-size": 1,
+   "threads": 8,
+   "background-jobs": 4,
+   "subcompactions": 1,
+   "pipelined-write": false,
+   "adaptive-yield": true
+  },
+  "block": 1
+ },
+ {
+  "design": "native",
+  "mode": "native_cpu",
+  "cores": 8,
+  "workload": "uniform-50r50w",
+  "flags": {
+   "l0-trigger": 16,
+   "read-percent": 50,
+   "batch-size": 1,
+   "threads": 8,
+   "background-jobs": 4,
+   "subcompactions": 1,
+   "pipelined-write": false,
+   "adaptive-yield": true
+  },
+  "block": 1
+ },
+ {
+  "design": "full",
+  "mode": "cuda_merge",
+  "cores": 8,
+  "workload": "write-only",
+  "flags": {
+   "l0-trigger": 4,
+   "read-percent": 0,
+   "batch-size": 100,
+   "threads": 16,
+   "background-jobs": 8,
+   "subcompactions": 4,
+   "pipelined-write": true,
+   "adaptive-yield": false
+  },
+  "block": 1
+ },
+ {
+  "design": "native",
+  "mode": "native_cpu",
+  "cores": 8,
+  "workload": "write-only",
+  "flags": {
+   "l0-trigger": 4,
+   "read-percent": 0,
+   "batch-size": 100,
+   "threads": 16,
+   "background-jobs": 8,
+   "subcompactions": 8,
+   "pipelined-write": true,
+   "adaptive-yield": false
+  },
+  "block": 1
+ },
+ {
+  "design": "full",
+  "mode": "cuda_merge",
+  "cores": 8,
+  "workload": "uniform-50r50w",
+  "flags": {
+   "l0-trigger": 16,
+   "read-percent": 50,
+   "batch-size": 1,
+   "threads": 8,
+   "background-jobs": 4,
+   "subcompactions": 1,
+   "pipelined-write": false,
+   "adaptive-yield": true
+  },
+  "block": 1
+ },
+ {
+  "design": "full",
+  "mode": "cuda_merge",
+  "cores": 8,
+  "workload": "uniform-50r50w",
+  "flags": {
+   "l0-trigger": 4,
+   "read-percent": 50,
+   "batch-size": 1,
+   "threads": 8,
+   "background-jobs": 4,
+   "subcompactions": 1,
+   "pipelined-write": false,
+   "adaptive-yield": true
+  },
+  "block": 1
+ }
+]

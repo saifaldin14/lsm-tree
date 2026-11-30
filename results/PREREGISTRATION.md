@@ -1478,6 +1478,63 @@ p99 write latency, CPU/energy, write amplification, and the loss/gain relative t
 is a bounded 4-core storage-path comparison, not a claim that the SATA device is saturated.
 The exact grid is `configs/system/sata-sync-wal.json`; raw campaigns are archived separately.
 
+## NVMe L0-trigger pilot (registered 2026-11-30, before these runs)
+
+Does a higher L0 trigger alone reduce GPU write amplification and improve NVMe
+throughput, and what happens to point-read latency under mixed load? This pilot
+is separate from WA-2 in [the write-amplification analysis](WRITE-AMPLIFICATION.md):
+it does not scale the base level or stall limits with the trigger.
+
+- **Run:** [`nvme-l0-pilot.json`](../configs/system/nvme-l0-pilot.json), two
+  randomized complete blocks, seed 131. Malphite's buffered NVMe, RTX PRO 6000
+  Blackwell, eight physical cores, the verified N6 50M-key golden database,
+  128-byte values, LZ4, and WAL off. Each trial warms up for 30 s, measures for
+  120 s, drains compaction and verifies every key. Use the same nonportable
+  RocksDB/CUDA binary for both designs. Record its hash and the frozen schedule.
+- **Arms:** Native RocksDB and full GPU offload, each at L0 trigger 4 and 16,
+  under write-only batches of 100 or a closed-loop uniform 50% point-read /
+  50% single-update mix. Within each design and workload, only the L0 trigger
+  changes: the base-level target stays at 256 MiB, the slowdown threshold at
+  20 L0 files, and the stop threshold at 36. The write-only arms retain N6's
+  per-design subcompaction settings.
+- **Readout:** Report each block's trigger-16/trigger-4 ratios within design and
+  workload. For the write-only arms, examine drain-inclusive write
+  amplification and throughput first, then window metrics, stall fraction,
+  mean window L0 depth and device write rate. For the mixed arms, report p99
+  and p99.9 point-read latency alongside achieved throughput and write
+  amplification. Verify realized settings, key counts and GPU work; retain
+  failed trials or trials without GPU compactions with their status.
+- **Interpretation:** Two blocks provide a directional pilot, not a
+  confirmation or a confidence interval. Closed-loop latency is measured at
+  each arm's achieved load, not a matched offered rate. This does not test
+  an adaptive controller or an L0 trigger of 24.
+
+### Outcomes (2026-11-30; two-block pilot)
+
+All 16 scheduled trials exited successfully and verified all 50 M keys.
+Every GPU arm recorded GPU-built compaction jobs (109–480); native arms did
+not use the GPU. The archived results, frozen schedule, binary hash, host
+metadata, and telemetry are in
+[`data/malphite-nvme/l0-pilot-20261130/`](data/malphite-nvme/l0-pilot-20261130/).
+The table gives paired trigger-16 / trigger-4 ratios for blocks 0 and 1:
+
+| Design, workload | Drain-inclusive ops/s | Drain WA | Read p99 | Read p99.9 |
+|---|---:|---:|---:|---:|
+| Native, write-only | 0.93, 0.89 | 1.06, 1.24 | — | — |
+| Full GPU, write-only | 1.06, 1.18 | 0.90, 0.94 | — | — |
+| Native, uniform 50/50 | 1.02, 1.07 | 0.88, 0.84 | 1.07, 1.07 | 0.97, 0.93 |
+| Full GPU, uniform 50/50 | 1.00, 1.00 | 0.83, 0.86 | 1.04, 1.04 | 0.91, 1.00 |
+
+Raising the GPU trigger lowered write amplification in both workloads. The
+write-only throughput gain was positive in both blocks, while mixed-workload
+throughput was essentially unchanged; mixed-workload p99 read latency rose
+about 4%. Native mixed-workload results also show lower write amplification,
+with little change in throughput or p99 reads. Native write-only results do
+not support a general benefit from trigger 16: throughput fell and WA rose in
+both blocks. With only two blocks, these are directional observations, not
+statistically conclusive effects. In particular, this fixed-base-size pilot
+does not validate the trigger-plus-level-sizing policy in WA-2.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost

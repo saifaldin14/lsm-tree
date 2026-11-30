@@ -1,0 +1,60 @@
+{
+  "_comment": "NVMe L0-trigger pilot: two backends, two fixed triggers, and two workload mixes.",
+  "common": {
+    "records": 50000000,
+    "value-bytes": 128,
+    "compression": "lz4",
+    "verify": true,
+    "warmup-seconds": 30,
+    "duration-seconds": 120,
+    "distribution": "uniform",
+    "disable-wal": true,
+    "use-direct-io": false,
+    "allow-fallocate": false,
+    "max-bytes-for-level-base": 268435456,
+    "l0-slowdown": 20,
+    "l0-stop": 36
+  },
+  "trials": [
+    {
+      "design": "native", "mode": "native_cpu", "cores": 8, "workload": "write-only",
+      "flags": {"l0-trigger": 4, "read-percent": 0, "batch-size": 100, "threads": 16,
+                "background-jobs": 8, "subcompactions": 8, "pipelined-write": true, "adaptive-yield": false}
+    },
+    {
+      "design": "native", "mode": "native_cpu", "cores": 8, "workload": "write-only",
+      "flags": {"l0-trigger": 16, "read-percent": 0, "batch-size": 100, "threads": 16,
+                "background-jobs": 8, "subcompactions": 8, "pipelined-write": true, "adaptive-yield": false}
+    },
+    {
+      "design": "full", "mode": "cuda_merge", "cores": 8, "workload": "write-only",
+      "flags": {"l0-trigger": 4, "read-percent": 0, "batch-size": 100, "threads": 16,
+                "background-jobs": 8, "subcompactions": 4, "pipelined-write": true, "adaptive-yield": false}
+    },
+    {
+      "design": "full", "mode": "cuda_merge", "cores": 8, "workload": "write-only",
+      "flags": {"l0-trigger": 16, "read-percent": 0, "batch-size": 100, "threads": 16,
+                "background-jobs": 8, "subcompactions": 4, "pipelined-write": true, "adaptive-yield": false}
+    },
+    {
+      "design": "native", "mode": "native_cpu", "cores": 8, "workload": "uniform-50r50w",
+      "flags": {"l0-trigger": 4, "read-percent": 50, "batch-size": 1, "threads": 8,
+                "background-jobs": 4, "subcompactions": 1, "pipelined-write": false, "adaptive-yield": true}
+    },
+    {
+      "design": "native", "mode": "native_cpu", "cores": 8, "workload": "uniform-50r50w",
+      "flags": {"l0-trigger": 16, "read-percent": 50, "batch-size": 1, "threads": 8,
+                "background-jobs": 4, "subcompactions": 1, "pipelined-write": false, "adaptive-yield": true}
+    },
+    {
+      "design": "full", "mode": "cuda_merge", "cores": 8, "workload": "uniform-50r50w",
+      "flags": {"l0-trigger": 4, "read-percent": 50, "batch-size": 1, "threads": 8,
+                "background-jobs": 4, "subcompactions": 1, "pipelined-write": false, "adaptive-yield": true}
+    },
+    {
+      "design": "full", "mode": "cuda_merge", "cores": 8, "workload": "uniform-50r50w",
+      "flags": {"l0-trigger": 16, "read-percent": 50, "batch-size": 1, "threads": 8,
+                "background-jobs": 4, "subcompactions": 1, "pipelined-write": false, "adaptive-yield": true}
+    }
+  ]
+}
