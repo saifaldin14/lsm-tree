@@ -723,6 +723,13 @@ The light databases kept their 363k writes/s throughout under both policies.
   on 8 cores, 1.04× on 16), 1.02× on NVMe at 8 cores. On NVMe at 4 cores, where the CPU
   is the limit, ours gained 1.43× (H31, 2 runs per design; section 8). The CPU saving
   remains (1.70 to 2.0×).
+- **Synchronous WAL writes.** In a separate three-block, 4-core SATA direct-I/O comparison,
+  with WAL sync on every 100-write batch, full offload reached 1.30× native backlog-inclusive
+  throughput and used 0.51× the process CPU. Its p99 write latency was 2.95× native
+  (59 vs. 20 ms), and write amplification was 1.11×. This is a bounded storage-path
+  comparison, not evidence that the drive was saturated. Protocol:
+  [PREREGISTRATION.md](PREREGISTRATION.md#real-sata-with-synchronous-wal-writes-registered-before-these-runs);
+  [archived trials](data/system/sata-sync-wal/campaign/results.jsonl).
 - **Costs.** Higher write amplification, including 3.79 against 2.65 in H31's trigger
   comparison (section 8); 1 GiB of
   pinned host memory per GPU engine plus GPU memory.

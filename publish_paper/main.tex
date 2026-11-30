@@ -12,40 +12,48 @@
 
 \begin{document}
 
-\title{Where Should LSM Compaction Run? Full Per-Byte GPU Offload and When It Pays}
+\title{When Faster Compaction Writes More: GPU Offload and LSM Write Amplification}
 \author{Anonymous Author(s)}
 \maketitle
 
 \section{Introduction}
 \label{sec:intro}
 
-Many write-heavy services, such as message queues, metadata stores, time-series pipelines
-and the state stores of stream processors, keep their data in a log-structured merge tree
-(LSM-tree)~\cite{oneil1996lsm,dong2021rocksdb}. An LSM-tree makes
-writes cheap by deferring work: it buffers updates in memory, flushes them as sorted files,
-and later merges those files in the background so that reads stay fast. This deferred work,
-called compaction, is not free. It runs on the same cores that accept writes, and when it
-falls behind, the engine deliberately slows writers down~\cite{silk2019,adoc2023}. Every
-core spent rewriting files is a core not serving requests, so compaction caps the write
-rate a server of a given size can sustain.
+Write-heavy services use log-structured merge trees (LSM-trees) to absorb updates in
+memory and flush them as sorted files~\cite{oneil1996lsm,dong2021rocksdb}. Background
+compaction merges those files to control read cost, but it consumes CPU and storage
+bandwidth. When compaction falls behind, LSM engines slow writers to protect the
+tree~\cite{silk2019,adoc2023}. The compaction policy determines when that work starts;
+the execution engine determines how quickly it finishes.
 
-In RocksDB, a widely deployed LSM-tree engine~\cite{dong2021rocksdb}, compaction takes
-3.5--5.5\,\textmu s of CPU time per write in our in-memory benchmark with batched writes
-of 128-byte values, against about 2.3\,\textmu s to accept the write. Accelerating the
-merge is one way to reduce that cost~\cite{fpga2020,luda2020,glsm2024,zhou2024msst,gparakv2025},
-but it can leave a substantial CPU bill: LUDA, for example, builds data blocks on the
-GPU but leaves Snappy compression for future work~\cite{luda2020}. The question is not
-just how fast the GPU merges, but which stages must move with it, and when saved host
-CPU time translates into better whole-database performance rather than exposing a
-different bottleneck.
+Moving compaction to a GPU reduces host CPU use, but faster execution can also change
+how much data each compaction includes. On an eight-core NVMe system, full GPU offload
+used 1.70$\times$ less host CPU per write than tuned RocksDB, yet delivered only
+1.02$\times$ its throughput. It wrote 5.5 bytes for each user byte, compared with 4.0
+for RocksDB, and kept an average of 5.6 files in level 0 (L0), compared with 9.4.
+A four-core in-memory run on an RTX A6000 reached 1.56$\times$ RocksDB's write rate.
+These results expose a cost of making compaction faster: under
+the default policy, a shallower L0 can mean less new data per merge and more repeated
+rewriting of existing data.
 
-We compare stage placements in one RocksDB~11.8 build, using our GPU kernels for offloaded
-stages and RocksDB's code for host stages. This comparison does not reproduce prior
-systems' hardware, data layout, or storage paths. In Figure~\ref{fig:teaser}, the GPU
-pipeline that merges and builds blocks uses nearly the same host CPU time as full offload
-with compression disabled (1.81 vs.\ 1.80\,CPU-s/GiB). When compression is enabled and
-the pipeline leaves codec and associated checksum work on the host, it uses 2.6$\times$
-as much host CPU time per GiB with LZ4 and 6.5$\times$ as much with ZSTD.
+We test L0 batching as a way to address that cost. In a separate in-memory trigger
+sweep, raising the GPU design's L0 trigger from 4 to 24 while scaling the base-level
+size reduced write amplification from 6.36 to 3.09 and raised throughput from
+1.27 million to 1.47 million writes/s. This supports a link between the accelerator's
+compaction rate and the amount of work the policy schedules. It does not establish that
+an adaptive controller improves NVMe throughput or that deeper L0 is safe for every
+read-latency target; this work evaluates fixed settings, not an online controller.
+
+We extend RocksDB~11.8 with a GPU pipeline that verifies and decodes input blocks,
+merges records, removes obsolete versions, and builds and compresses output blocks.
+RocksDB retains compaction selection, SST file boundaries, writes and installation.
+The controlled stage-placement comparison in Figure~\ref{fig:teaser} shows why moving
+the merge alone leaves CPU work behind. With compression disabled, GPU merge plus block
+building uses nearly the same host CPU as full offload (1.81 vs.\ 1.80\,CPU-s/GiB).
+With compression enabled, leaving codec and associated checksum work on the host costs
+2.6$\times$ as much CPU per GiB with LZ4 and 6.5$\times$ with ZSTD. The comparison uses
+one RocksDB build and our kernels; it does not reproduce prior systems' hardware, data
+layouts or storage paths.
 
 \begin{figure}[t]
   \centering
@@ -60,61 +68,60 @@ as much host CPU time per GiB with LZ4 and 6.5$\times$ as much with ZSTD.
   \label{fig:teaser}
 \end{figure}
 
-Full offload builds and compresses output blocks on the GPU, with periodic cuts to make
-RocksDB's otherwise history-dependent block packing parallelizable. It preserves
-snapshot-visible versions and returns blocks, not SSTs: RocksDB retains file boundaries,
-offset-dependent checksums, writes and installation. The files remain readable in
-RocksDB but need not be byte-identical to native output.
+Periodic cuts let the GPU parallelize RocksDB's history-dependent block packing. The
+GPU returns blocks, not SSTs, and preserves snapshot-visible versions; RocksDB still
+sets file boundaries, finalizes offset-dependent checksums, writes and installs files.
+The output remains readable by RocksDB but need not be byte-identical to native output.
 
-In a whole-database benchmark on four host cores, the extension with an RTX A6000
-sustains 748{,}000 writes/s versus 480{,}000 for tuned RocksDB, with LZ4, 50 million
-keys in memory, batches of 100 writes of 128-byte values, and the write-ahead log
-disabled. Across 4, 8 and 16 cores, the measured throughput gain is 1.5--1.8$\times$.
+On four host cores with an RTX A6000, full offload sustained 748{,}000 writes/s versus
+480{,}000 for tuned RocksDB in memory, with LZ4, 50 million keys and batches of 100
+128-byte writes; the write-ahead log (WAL) was disabled. Across 4, 8 and 16 cores,
+throughput rose by 1.5--1.8$\times$. On buffered NVMe, the eight-core result was
+1.02$\times$ RocksDB's throughput (95\% interval 1.00--1.03). A separate three-block
+SATA test with synchronous WAL writes reached 1.30$\times$ RocksDB's throughput including
+compaction drain and used 0.51$\times$ its process CPU, but p99 write latency was
+2.95$\times$ higher (59 vs.\ 20\,ms). The throughput and tail-latency effects therefore
+depend on the storage path and write protocol.
 
-The benefit tracks CPU bottlenecks. At eight cores, buffered NVMe throughput was
-1.02$\times$ RocksDB's (95\% interval 1.00--1.03), despite 1.70$\times$ less host CPU per
-write; a two-run, four-core NVMe test measured 1.43$\times$. Drive-bound SATA direct-I/O
-throughput ranged from 0.93$\times$ to 1.04$\times$ with about half the CPU. Storage tests
-disabled WAL, leaving durable-write performance untested.
+The other costs also depend on operating point. At 1.26 million writes/s, the dedicated
+GPU costs 68\% more per hour; at the maximum measured rates (2.26 million versus
+1.60 million writes/s), modeled cost per write is 23\% lower, using an L40S price for
+the measured A6000. Full offload supports a subset of RocksDB configurations, and
+concurrent compactions need pinned host buffers and device memory. We do not evaluate
+QAT/IAA compression or a matched shared CPU pool.
 
-Modeled cost is also conditional. At 1.26 million writes/s, the dedicated-GPU setup costs
-68\% more per hour; at maximum measured rates (2.26 million versus 1.60 million writes/s),
-it has 23\% lower modeled cost per write, using an L40S price for the measured A6000.
-GPU ZSTD can produce a different compression ratio, concurrent compactions require pinned
-host buffers and device memory, and full offload supports a subset of RocksDB
-configurations. We do not evaluate QAT/IAA compression or a matched shared CPU pool.
-
-\paragraph{Sharing one GPU across databases.} In a separate in-memory LZ4 experiment,
-eight four-core databases share an RTX PRO 6000 Blackwell over 100-Gb/s RDMA. They reach
-2.10$\times$ local RocksDB's per-database write-window throughput at 4\% higher modeled
-cost per write, or 2.01$\times$ including compaction drain. We do not compare with a
-matched shared CPU pool.
-
-\paragraph{Where it does not help.} Meta's read-heavy mix gains 1.05$\times$. Energy per
-write through catch-up is 1.03--1.20$\times$ the CPU-only baseline at 4--16 cores
-(0.91--1.06$\times$ when both systems include idle-GPU power). Under a heavy tenant,
-light databases see 4.2--5.8$\times$ their solo p99.9 write latency.
+\paragraph{Shared execution.} In a separate in-memory LZ4 experiment, eight four-core
+databases share an RTX PRO 6000 Blackwell over 100-Gb/s RDMA. They reach 2.10$\times$
+local RocksDB's per-database write-window throughput at 4\% higher modeled cost per
+write, or 2.01$\times$ including compaction drain. Under a heavy tenant, light databases
+see 4.2--5.8$\times$ their solo p99.9 write latency. This service result is separate
+from the batching analysis and has no matched shared CPU-pool comparison.
 
 \Needspace{6\baselineskip}
 \paragraph{Contributions.}
 \begin{itemize}
-  \item A controlled comparison of stage placements in RocksDB that quantifies the
-        host CPU time left behind when compression stays on the CPU.
-  \item A format-compatible GPU block pipeline that moves output compression with the
-        merge while RocksDB retains file management and compaction policy.
-  \item A workload-regime evaluation that measures when reduced compaction CPU improves
-        throughput, and when storage, workload mix, cost or energy limit the benefit.
-  \item A shared GPU service that admits requests based on estimated device memory,
-        with measured throughput, modeled cost and limits on tenant isolation.
+  \item A RocksDB extension that moves merge, output-block construction and LZ4/ZSTD
+        compression to the GPU while leaving compaction policy and SST ownership in
+        RocksDB.
+  \item A controlled placement study showing how much host CPU compression leaves behind,
+        and an evaluation of when that saving improves whole-database throughput.
+  \item An analysis of the interaction between compaction rate and write amplification:
+        under default settings, the GPU design keeps L0 shallower and writes more on
+        NVMe; a fixed-trigger sweep shows that larger batches reduce this overhead in
+        memory.
+  \item Measurements of storage, WAL, workload mix, cost, energy and shared-GPU
+        operating points, including cases where throughput, tail latency or tenant
+        isolation limits the benefit.
 \end{itemize}
 
 \section{Related Work}
 \label{sec:related}
 
-We compare prior work along five questions: where compaction stages run, how bytes reach
-the accelerator, how databases share compaction workers, how much compaction runs and when,
-and whether replicas repeat it. Table~\ref{tab:related} focuses on systems that move
-compaction work off the database CPU.
+Prior work moves compaction to accelerators or remote workers, reduces the amount of data
+that compaction rewrites, or changes when it runs. Table~\ref{tab:related} compares the
+first group by stage placement, data path and sharing. We then position our analysis
+against work on compaction amount and scheduling, which bears directly on the write
+amplification we observe.
 
 \begin{table}[t]
   \centering
@@ -171,8 +178,8 @@ to our offload.
 The MSST'24 design accelerates compaction for NVMe-backed LevelDB~\cite{zhou2024msst};
 GPComp adds an SPDK-based SSD--GPU peer-to-peer I/O stack~\cite{gpcomp2025}, and GCLComp
 lets the GPU initiate storage I/O~\cite{gclcomp2025}. The available descriptions of
-GPComp and GCLComp do not establish where output blocks are compressed; neither
-serves as a placement baseline in our experiments.
+GPComp and GCLComp do not establish where output blocks are compressed; we use
+neither as a placement baseline in our experiments.
 In analytical databases, Shanbhag et al.\ characterize when GPUs outperform CPUs on query
 processing~\cite{crystal2020}, Lutz et al.\ show that fast interconnects let GPUs process
 data larger than device memory~\cite{pumpvolume2020}, and tile-based integer compression
@@ -234,18 +241,26 @@ throughput is within run-to-run variation of using MPS.
   \label{fig:design}
 \end{figure*}
 
-\paragraph{Reducing or scheduling compaction.}
-Another line reduces how much compaction is needed or controls when it runs. WiscKey
-separates keys from values~\cite{wisckey2016}, PebblesDB fragments levels to avoid
-rewrites~\cite{pebblesdb2017}, Dostoevsky removes superfluous merging~\cite{dostoevsky2018},
-and Spooky chooses compaction granularity to balance space and write
-amplification~\cite{spooky2022}; Sarkar et al.\ map this design space~\cite{sarkar2021}.
-SILK schedules internal I/O to reduce latency spikes~\cite{silk2019}, ADOC tunes threads and
-batch sizes to avoid write stalls~\cite{adoc2023}, and ArceKV adapts compaction choices to
-dynamic workloads~\cite{arcekv2026}. Cao et al.\ characterize production RocksDB workloads
-and model them with MixGraph~\cite{cao2020}. These designs change how much or when compaction
-runs; ours changes where its per-byte work runs, so the two can be combined, although we have
-not tested combinations such as key--value separation with our offload.
+\paragraph{Compaction amount and scheduling.}
+Compaction policy affects how many bytes the engine rewrites. WiscKey separates keys from
+values~\cite{wisckey2016}; PebblesDB fragments levels~\cite{pebblesdb2017}; Dostoevsky
+reduces unnecessary merging~\cite{dostoevsky2018}; and Spooky selects compaction
+granularity to balance space and write amplification~\cite{spooky2022}. Sarkar et
+al.\ formalize the design dimensions, including compaction triggers and
+granularity~\cite{sarkar2021}. SILK schedules internal I/O to limit latency
+spikes~\cite{silk2019}, ADOC tunes threads and batch sizes to avoid write
+stalls~\cite{adoc2023}, and ArceKV adapts compaction choices to changing
+workloads~\cite{arcekv2026}. Cao et al.\ characterize production RocksDB workloads and
+model them with MixGraph~\cite{cao2020}.
+
+These systems establish that compaction timing and granularity affect write amplification
+and latency. Our question is how changing per-byte execution speed affects the work
+selected by an otherwise unchanged RocksDB policy. We measure L0 depth and write
+amplification under GPU offload, then vary the L0 trigger and associated base-level size
+in a separate experiment. We do not propose a new online scheduler or claim that the
+trigger sweep establishes a policy for NVMe workloads. The policy changes above are
+complementary to accelerator placement, but we have not evaluated combinations such as
+key--value separation with GPU offload.
 
 \paragraph{Replication.}
 Replicated stores repeat compaction on every replica. Tebis ships the primary's index to
@@ -254,15 +269,19 @@ to replicas over NVMe-oF~\cite{rubbledb2023}. These designs remove duplicated wo
 replica group; they do not pool compaction resources across independent databases.
 
 \paragraph{Summary.}
-Prior work changes the amount of data to compact, how it reaches the accelerator, or
-where compaction runs. We hold the engine, input and codec settings fixed to measure how
-much host CPU time remains when merging and block building move to the GPU but output
-compression does not. We then evaluate when those CPU savings translate into whole-database
-throughput, where storage and workload mix cap the benefit, and whether a shared GPU
-service can serve multiple databases.
+Prior work studies accelerator placement, data movement, compaction policy and worker
+sharing. We measure stage-level CPU cost and show how full GPU offload interacts with
+RocksDB's existing compaction policy: lower host CPU use can coexist with higher write
+amplification when L0 remains shallow. A fixed-trigger sweep tests batching as one
+response; a shared-GPU evaluation addresses a separate service question.
 
 \section{System Design}
 \label{sec:design}
+
+The design has two separate controls. GPU offload changes the cost of processing each
+compaction byte; RocksDB's policy still decides when compaction starts and how much data
+it includes. The experiments vary the L0 trigger and associated base-level size as fixed
+settings. They do not change that policy online.
 
 The unit of offload is a \emph{subcompaction}: the part of a compaction assigned to one
 key range. RocksDB chooses that range and the input files, and it alone writes and
