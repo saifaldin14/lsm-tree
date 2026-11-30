@@ -32,17 +32,15 @@ used 1.70$\times$ less host CPU per write than tuned RocksDB, yet delivered only
 1.02$\times$ its throughput. It wrote 5.5 bytes for each user byte, compared with 4.0
 for RocksDB, and kept an average of 5.6 files in level 0 (L0), compared with 9.4.
 A four-core in-memory run on an RTX A6000 reached 1.56$\times$ RocksDB's write rate.
-These results expose a cost of making compaction faster: under
-the default policy, a shallower L0 can mean less new data per merge and more repeated
-rewriting of existing data.
+Under the default policy, offload kept L0 shallower while write amplification increased.
+Profile data are consistent with more frequent L0-to-base compactions incorporating
+fewer new records and rewriting lower levels more often.
 
-We test L0 batching as a way to address that cost. In a separate in-memory trigger
-sweep, raising the GPU design's L0 trigger from 4 to 24 while scaling the base-level
-size reduced write amplification from 6.36 to 3.09 and raised throughput from
-1.27 million to 1.47 million writes/s. This supports a link between the accelerator's
-compaction rate and the amount of work the policy schedules. It does not establish that
-an adaptive controller improves NVMe throughput or that deeper L0 is safe for every
-read-latency target; this work evaluates fixed settings, not an online controller.
+In an in-memory trigger sweep, raising the GPU design's L0 trigger from 4 to 24 and
+scaling the base-level size increased mean L0 depth from 2.5 to 18.2 files. Write
+amplification fell from 6.36 to 3.09, while throughput rose from 1.27 million to
+1.47 million writes/s. These runs compare fixed settings; they do not test an online
+controller or measure the NVMe and read-latency effects of a deeper L0.
 
 We extend RocksDB~11.8 with a GPU pipeline that verifies and decodes input blocks,
 merges records, removes obsolete versions, and builds and compresses output blocks.
@@ -68,22 +66,21 @@ layouts or storage paths.
   \label{fig:teaser}
 \end{figure}
 
-Periodic cuts let the GPU parallelize RocksDB's history-dependent block packing. The
-GPU returns blocks, not SSTs, and preserves snapshot-visible versions; RocksDB still
-sets file boundaries, finalizes offset-dependent checksums, writes and installs files.
-The output remains readable by RocksDB but need not be byte-identical to native output.
+RocksDB normally packs output blocks sequentially; periodic cuts let the GPU build them
+in parallel. The GPU returns blocks, not SSTs, and preserves snapshot-visible versions.
+RocksDB sets file boundaries, finalizes checksums, writes and installs each SST. The
+files remain readable by RocksDB but need not match native output byte for byte.
 
 On four host cores with an RTX A6000, full offload sustained 748{,}000 writes/s versus
 480{,}000 for tuned RocksDB in memory, with LZ4, 50 million keys and batches of 100
 128-byte writes; the write-ahead log (WAL) was disabled. Across 4, 8 and 16 cores,
-throughput rose by 1.5--1.8$\times$. On buffered NVMe, the eight-core result was
+throughput rose by 1.5--1.8$\times$. On buffered NVMe, the WAL-disabled eight-core result was
 1.02$\times$ RocksDB's throughput (95\% interval 1.00--1.03). A separate three-block
-SATA test with synchronous WAL writes reached 1.30$\times$ RocksDB's throughput including
-compaction drain and used 0.51$\times$ its process CPU, but p99 write latency was
-2.95$\times$ higher (59 vs.\ 20\,ms). The throughput and tail-latency effects therefore
-depend on the storage path and write protocol.
+SATA test with WAL sync on each 100-write batch reached 1.30$\times$ RocksDB's throughput
+including compaction drain and used 0.51$\times$ its process CPU, but p99 write latency was
+2.95$\times$ higher (59 vs.\ 20\,ms).
 
-The other costs also depend on operating point. At 1.26 million writes/s, the dedicated
+At 1.26 million writes/s, the dedicated
 GPU costs 68\% more per hour; at the maximum measured rates (2.26 million versus
 1.60 million writes/s), modeled cost per write is 23\% lower, using an L40S price for
 the measured A6000. Full offload supports a subset of RocksDB configurations, and
@@ -253,14 +250,10 @@ stalls~\cite{adoc2023}, and ArceKV adapts compaction choices to changing
 workloads~\cite{arcekv2026}. Cao et al.\ characterize production RocksDB workloads and
 model them with MixGraph~\cite{cao2020}.
 
-These systems establish that compaction timing and granularity affect write amplification
-and latency. Our question is how changing per-byte execution speed affects the work
-selected by an otherwise unchanged RocksDB policy. We measure L0 depth and write
-amplification under GPU offload, then vary the L0 trigger and associated base-level size
-in a separate experiment. We do not propose a new online scheduler or claim that the
-trigger sweep establishes a policy for NVMe workloads. The policy changes above are
-complementary to accelerator placement, but we have not evaluated combinations such as
-key--value separation with GPU offload.
+These works alter data layout, compaction granularity or scheduling. Our NVMe comparison
+keeps RocksDB's policy unchanged; the L0-trigger sweep varies fixed settings in separate
+in-memory runs. We have not evaluated combinations such as key--value separation with
+GPU offload.
 
 \paragraph{Replication.}
 Replicated stores repeat compaction on every replica. Tebis ships the primary's index to
@@ -278,10 +271,9 @@ response; a shared-GPU evaluation addresses a separate service question.
 \section{System Design}
 \label{sec:design}
 
-The design has two separate controls. GPU offload changes the cost of processing each
-compaction byte; RocksDB's policy still decides when compaction starts and how much data
-it includes. The experiments vary the L0 trigger and associated base-level size as fixed
-settings. They do not change that policy online.
+GPU offload changes the cost of processing each compaction byte. RocksDB still selects
+compactions and their inputs. The trigger experiments change the L0 trigger and
+base-level size between runs; no component adjusts those settings online.
 
 The unit of offload is a \emph{subcompaction}: the part of a compaction assigned to one
 key range. RocksDB chooses that range and the input files, and it alone writes and
