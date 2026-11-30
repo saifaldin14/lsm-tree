@@ -393,16 +393,14 @@ one RocksDB build; they are not comparisons against prior systems.
 \end{figure}
 
 The remote capacity runs do not test storage-bound or durable writes. In the
-eight-core direct-offload control on the Blackwell host, throughput was
-1.70$\times$ native RocksDB in memory but 1.02$\times$ on buffered NVMe. On NVMe,
-host CPU per write fell from 8.19 to 4.81\,$\mu$s while write amplification rose
-from 4.0 to 5.5. A two-block NVMe pilot that raised the L0 trigger from 4 to 16
-reduced GPU write amplification by 6--10\% and raised drain-inclusive write-only
-throughput by 6--18\%; under mixed load, throughput barely changed and p99 read
-latency rose about 4\%. Separately, with WAL sync on each 100-write batch on SATA,
-direct offload reached 1.30$\times$ native's drain-inclusive throughput, but p99
-write latency rose from 20 to 59\,ms. These are limits and trade-offs of the
-underlying offload, not results from the shared worker.
+eight-core direct-offload control on the Blackwell host, full offload reached
+1.70$\times$ native RocksDB's throughput in memory but only 1.02$\times$ on
+buffered NVMe, despite reducing host CPU per write from 8.19 to
+4.81\,$\mu$s (write amplification rose from 4.0 to 5.5). Separately, with WAL
+sync on each 100-write batch on SATA, direct offload reached 1.30$\times$ native's
+drain-inclusive throughput, but p99 write latency rose from 20 to 59\,ms. These
+are limits and trade-offs of the underlying offload, not results from the shared
+worker.
 
 \bibliographystyle{ACM-Reference-Format}
 \bibliography{refs}
