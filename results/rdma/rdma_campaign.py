@@ -574,7 +574,8 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
     results = out / results_name
     done = {(r["repetition"], r["design"], r["instances"], r.get("rate")) for r in map(json.loads, results.open())} \
         if results.exists() else set()
-    services = [f"service-{policy}" for policy in policies] + [f"service-fair-l0-{t}" for t in (l0_triggers or [])]
+    # An empty --policies "" runs no service arms (E10 calibration: native only).
+    services = [f"service-{policy}" for policy in policies if policy] + [f"service-fair-l0-{t}" for t in (l0_triggers or [])]
     for repetition in range(1, repetitions + 1):
         base = [(design, n) for n in counts for design in services]
         base += [("native", n) for n in (native_counts or sorted({counts[0], counts[-1]}))]
