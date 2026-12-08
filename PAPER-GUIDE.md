@@ -228,6 +228,8 @@ E8 came from the first critique round and are proposed, not yet approved. Each r
 - E1: done. 162 runs on Zyra, all verified; archived 2026-12-08 to
   `results/data/campaigns/ycsb-full.jsonl` (outcome in the registration: Y-E1a, b, c supported)
   and used in Figure 7b and Sections 6.1 and 8.
+- E11: done 2026-12-08 (21 trials, all verified; Y-E11a supported, Y-E11b not); archived to
+  `results/data/multiplex/e11/`, in the paper as Table `tab:e11`.
 - E4: queued on malphite (tmux `e4`, log `/tmp/sa29ali/e4.log`) to start when the E10/E11 chain
   ends; run plan recorded in the registration before any E4 trial.
 - E2–E5: registered (commit 6b70430, pushed). Drivers smoke-tested on Malphite and Pyke

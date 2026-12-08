@@ -1723,6 +1723,26 @@ with 1 M keys and N = 2 on pyke and malphite (the E2-E5 builds): native and `ser
 200k, `service-fair` alone at 560k; every database met its offered rate, verified every key, and
 recorded its schedule lag; the shared worker had no CPU fallbacks.
 
+**Outcome (written 2026-12-08, after the runs; data `data/multiplex/e11/e11.jsonl`, md5
+7f9a7c650d82b55cc3f7a87724faccc1; analysis `multiplex/analyze_e11.py`).** All 21 trials (3 blocks)
+completed; two block-3 trials were rerun after the interruption recorded below. Every database met
+its offered rate (achieved 0.998-1.000), exited normally and verified every key; no CPU fallbacks.
+Medians over blocks, slowest database:
+
+| Rate/db | Native p99 / p99.9 (ms) | Shared p99 / p99.9 (ms) | CPU/write native / shared (us) |
+|---|---|---|---|
+| 200k | 4.5 / 7.3 | 2.8 / 11.5 | 11.32 / 6.26 |
+| 280k | 121.6 / 302.0 | 4.7 / 28.3 | 10.75 / 5.76 |
+| 360k | 1,073.7 / 1,342.2 | 11.5 / 48.2 | 10.04 / 5.32 |
+| 560k | (not run) | 56.6 / 92.3 | - / 4.51 |
+
+- **Y-E11a: supported.** At 360k, shared/native worst p99.9 = 48.2 / 1,342.2 = 0.04.
+- **Y-E11b: not supported.** At 560k the shared worker met the rate (1.000) but its worst p99.9 was
+  92.3 ms (blocks: 218.1, 92.3, 92.3), above 50 ms.
+- Not hypothesized: at 200k native's worst p99.9 is lower (7.3 vs 11.5 ms), while shared p99 is
+  lower (2.8 vs 4.5 ms). Native's worst schedule lag reached 536 ms at 360k; the shared worker's
+  stayed at 0 ms up to 360k.
+
 ## Run plan for E10 and E11 (recorded 2026-12-08, before any E10 or E11 trial)
 
 Launched after Saif announced the runs in the lab's long-experiments channel. Driver:
