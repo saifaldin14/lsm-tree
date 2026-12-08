@@ -1,5 +1,15 @@
 \documentclass[sigconf, nonacm]{acmart}
-\settopmatter{printfolios=true, printacmref=false}
+
+%%% do not modify the following VLDB block %%
+%%% VLDB block start %%%
+\usepackage{pvldb}% VLDB/PVLDB formatting overrides, see pvldb.sty for details.
+%%% VLDB block end %%%
+
+\renewcommand\vldbdoi{XX.XX/XXX.XX}
+\renewcommand\vldbpages{XXX-XXX}
+% Empty while the paper is anonymous; set to the repository URL when author names are added.
+\renewcommand\vldbavailabilityurl{}
+
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit}
 \usepackage{needspace}
@@ -33,7 +43,7 @@ utilization reached 98\%. Each database averaged 1.99$\times$ native RocksDB's w
 throughput, counted through compaction drain, with 2.5$\times$ less client CPU per
 write, at a modeled hardware cost per write 9.5\% above native RocksDB's. The gains hold
 for write-heavy databases limited by compaction CPU. Read-only and scan workloads
-neither gain nor lose, and over TCP the network limits throughput.
+stay within 8\% of native RocksDB, and over TCP the network limits throughput.
 \end{abstract}
 
 \begin{teaserfigure}
@@ -66,6 +76,7 @@ neither gain nor lose, and over TCP the network limits throughput.
       \draw[flow] ([yshift=-5pt]w.west) -- node[below, font=\scriptsize] {output blocks} ([yshift=-5pt]net.east |- w.west);
     \end{tikzpicture}\\[2pt]
     {\small (a) A rack-level GPU compaction pool}
+    \Description{Diagram of several database hosts connected over RDMA to one shared GPU worker, with line and bar charts of per-database throughput and GPU utilization for one to eight databases.}
   \end{minipage}\hfill
   \begin{minipage}[b]{0.54\textwidth}
     \centering
@@ -82,6 +93,11 @@ neither gain nor lose, and over TCP the network limits throughput.
 \end{teaserfigure}
 
 \maketitle
+
+%%% do not modify the following VLDB block %%
+%%% VLDB block start %%%
+\vldbtopmatter
+%%% VLDB block end %%%
 
 \section{Introduction}
 \label{sec:intro}
@@ -158,8 +174,9 @@ worker over RDMA; over TCP, the network limits throughput instead
         predicts the saturation point from one database (Section~\ref{sec:pays}).
   \item Measurements of where the gains come from and where they stop: tail latency at
         a fixed load, full offload against rebuilt earlier designs, engine sizing,
-        bursts, and the effects of workload, storage, and transport
-        (Sections~\ref{sec:why}--\ref{sec:where}).
+        bursts, YCSB~A--F, production-modeled workloads, storage, and transport
+        (Sections~\ref{sec:why}--\ref{sec:where}), and guidance for deploying a
+        shared worker (Section~\ref{sec:deploy}).
 \end{itemize}
 
 \section{Background and Motivation}
@@ -303,6 +320,7 @@ CPUs.
   blocks to the shared worker and receives output blocks ready to write into its own
   SSTs. Calling the same CUDA pipeline inside the database process gives the
   direct-offload control used in Sections~\ref{sec:why} and~\ref{sec:where}.}
+  \Description{Flow diagram: RocksDB prepares input blocks, sends them either to the shared worker or to the in-process pipeline, the GPU builds output blocks, and RocksDB finishes and installs SSTs.}
   \label{fig:design}
 \end{figure*}
 
@@ -672,9 +690,9 @@ shared worker extends the same hardware to the many small databases of a fleet.
 \label{sec:onedb}
 
 Sharing multiplies a per-database gain, so we first measure that gain with direct
-offload. On the A6000 server, with both designs tuned for each core count by the same
-search (120\,s warm-up, 300\,s window, five runs), direct offload raised window
-throughput 1.56$\times$ on 4 cores (748k vs.\ 480k writes/s), 1.51$\times$ on 8, and
+offload. On the A6000 server, we tuned both designs for each core count with the same
+search and measured five 300\,s windows after a 120\,s warm-up. Direct offload raised
+window throughput 1.56$\times$ on 4 cores (748k vs.\ 480k writes/s), 1.51$\times$ on 8, and
 1.79$\times$ on 16 (2.26M vs.\ 1.26M), and cut process CPU per write
 1.9--2.0$\times$. Native RocksDB throttled writes up to 5.8\% of the time; with offload,
 under 0.01\%. On 16 cores, p99.9 write latency was 8.9\,ms vs.\ 210\,ms.
@@ -730,6 +748,7 @@ with reads no longer competing with compaction for cores.
   CPU (modeled on LUDA, MSST'24, and the FPGA design of Zhang et al.). Bold ratios compare that
   pipeline with full offload. Medians of three trials, each checked against native
   RocksDB.}
+  \Description{Grouped bar chart of host CPU seconds per GiB for native RocksDB, GPU sort and merge, a GPU pipeline with CPU compression, and full offload, without compression, with LZ4, and with ZSTD.}
   \label{fig:placement}
 \end{figure}
 
@@ -741,8 +760,8 @@ Without compression, full offload and the best earlier placement use nearly the 
 host CPU (1.80 and 1.81\,CPU-s/GiB). With compression enabled, leaving the codec and
 block checksums on the host costs 2.6$\times$ as much host CPU per GiB under LZ4 and
 6.5$\times$ under ZSTD; across value sizes from 32\,B to 1\,KB, the gap is
-2.0--6.5$\times$. In the whole database (four cores, batched writes, three runs, counted
-through compaction drain), full offload wrote 1.30$\times$ as fast as the best earlier
+2.0--6.5$\times$. We also ran whole four-core databases with batched writes, three
+runs each, counting through compaction drain. Full offload wrote 1.30$\times$ as fast as the best earlier
 placement with LZ4 (753k vs.\ 577k writes/s, both tuned) and 1.93$\times$ as fast
 with ZSTD (475k vs.\ 246k, default settings), with 1.56$\times$ less CPU per write
 under LZ4. This is R4: a remote worker that
@@ -758,6 +777,7 @@ returned uncompressed blocks would leave most of the cost on the client.
   over 100-Gb/s RDMA. (a) Compaction time split into client file I/O, RDMA transfer, and
   remote work; (b) client CPU seconds per GiB of input. Medians of three runs; all outputs checked against
   native RocksDB.}
+  \Description{Horizontal stacked bars of compaction time split into client I/O, RDMA transfer and remote work, and bars of client CPU per GiB, for native RocksDB, a remote CPU worker and the shared GPU worker.}
   \label{fig:rdma_breakdown}
 \end{figure*}
 
@@ -780,8 +800,9 @@ against 467k writes/s, three runs, no fallbacks) with 2.05$\times$ less client C
 write. Offload does not simply move CPU to another host: counting the worker host's
 CPU as well, total CPU per write still fell 1.78$\times$.
 
-\subsection{Four Engines Are Enough}
-\label{sec:sizing}
+
+\section{Operating a Shared Worker}
+\label{sec:operating}
 
 \begin{figure}[t]
   \centering
@@ -791,9 +812,12 @@ CPU as well, total CPU per write still fell 1.78$\times$.
   (medians of three runs). Four engines reach 97\% of peak throughput with no
     out-of-memory requeues; eight engines reach the 48-GiB device limit (dotted line,
   right axis) and trigger 14 requeues.}
+  \Description{Line chart of worker throughput and peak GPU memory against one to eight GPU engines.}
   \label{fig:engines}
 \end{figure}
 
+\paragraph{Engine count.}
+\label{sec:sizing}
 Four engines deliver nearly all of the GPU's throughput within its memory. To choose
 the engine count $K$, we recorded 138 compaction requests from an eight-core
 database and replayed them with 16 concurrent clients for 60\,s against the worker on
@@ -804,9 +828,6 @@ using 30.7\,GiB, with no out-of-memory requeues. Each engine beyond four added a
 the 48-GiB limit, requeued 14 requests, and fell to 2.13\,GiB/s. Our rule, the smallest
 $K$ within 95\% of peak, gives $K=4$, which we use on both GPUs.
 
-\section{Operating a Shared Worker}
-\label{sec:operating}
-
 \begin{figure*}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/paper_burst.pdf}
@@ -816,6 +837,7 @@ $K$ within 95\% of peak, gives $K=4$, which we use on both GPUs.
   (medians of three blocks). The light databases keep their rate under both FIFO and
   fair scheduling; their pending compaction rises during the burst and falls
   afterward.}
+  \Description{Time series of writes per second for a heavy and three light databases, and of the light databases' pending compaction, under FIFO and fair scheduling.}
   \label{fig:burst}
 \end{figure*}
 
@@ -864,17 +886,18 @@ throughput for stability; its main use is across hosts, which MPS does not suppo
   (b) YCSB on 8 and 16 cores, drain-inclusive, paired within blocks, medians of three
   blocks: A, 50\% updates; B, 95\% reads; C, reads only; D, 95\% reads of recent keys;
   E, 95\% scans; F, 50\% read-modify-writes.}
+  \Description{Horizontal bars of throughput relative to native RocksDB for production-modeled workloads and contended hosts, and grouped bars for YCSB workloads A to F at 8 and 16 cores.}
   \label{fig:workloads}
 \end{figure*}
 
 \paragraph{Workloads.}
 Gains are largest for write-heavy workloads and vanish, without harm, as reads dominate
 (Figure~\ref{fig:workloads}). These runs use direct offload on the A6000 server. Three
-synthetic workloads follow how systems use RocksDB: stream state, with 70\%
-read-modify-writes, point deletes, skewed keys, and the WAL off, as in Flink and Kafka
-Streams state stores; storage metadata, with small prefixed keys, overwrites, deletes,
-and short scans, as in Ceph BlueStore and TiKV; and time series, with batched appends and
-retention deletes. The metadata and time-series runs keep the WAL on. A fourth is a
+synthetic workloads follow how systems use RocksDB. Stream state, as in Flink and
+Kafka Streams state stores, uses 70\% read-modify-writes, point deletes, skewed keys, and
+no WAL. Storage metadata, as in Ceph BlueStore and TiKV, uses small prefixed keys,
+overwrites, deletes, and short scans. Time series uses batched appends and retention
+deletes. The metadata and time-series runs keep the WAL on. A fourth is a
 50\%-write variant that we derived from Meta's published ZippyDB MixGraph
 model~\cite{cao2020,rocksdbwiki}. Over a 300\,s window on 8--16 cores, these write-heavy
 workloads gain 1.34--1.77$\times$; the published ZippyDB model, with 85\% reads, gains
@@ -885,7 +908,8 @@ YCSB~\cite{cooper2010ycsb,ycsbworkloads} shows the same pattern at 8 and 16 core
 (Figure~\ref{fig:workloads}b; 30\,s warm-up and 90\,s window, one operation per write).
 The update-heavy workloads A and F gain 1.34--1.63$\times$, and D, which reads recent
 keys, gains 1.19$\times$ on 8 cores and 1.36$\times$ on 16. B gains 1.05--1.17$\times$.
-Read-only C and scan-heavy E compact almost nothing and stay at 0.99--1.08$\times$. All
+Read-only C, with no writes, and scan-heavy E, with 5\% updates, stay at
+0.99--1.08$\times$. All
 three registered YCSB hypotheses held: no read harm in B--E, at least 1.2$\times$ for A
 and F with uniform keys, and unchanged scan latency.
 
@@ -917,7 +941,7 @@ Our measurements suggest how to run a shared worker in practice.
 
 \paragraph{Which databases to send.}
 Send write-heavy databases whose cores are busy with compaction. Read-only and
-scan-heavy databases gain nothing but lose nothing either, so a fleet does not need to
+scan-heavy databases gain at most 8\% and lose at most 1\%, so a fleet does not need to
 classify databases precisely (Section~\ref{sec:where}). Use RDMA: over TCP, the
 network, not the GPU, set the limit.
 

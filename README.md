@@ -428,3 +428,7 @@ python3 results/multiplex/analyze.py                     # figures 42-47 (severa
 - [docs/runbook.md](docs/runbook.md): building, benchmarks, the `labctl` harness, hardware gates
 - [docs/telemetry.md](docs/telemetry.md): resource and energy telemetry
 - [results/](results/): results, methodology audit and data
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE). The pinned RocksDB source is fetched at build time under its own license.
