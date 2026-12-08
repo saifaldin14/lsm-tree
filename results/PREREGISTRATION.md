@@ -1820,6 +1820,32 @@ Every cut is decided before any E4 or E10 trial and is reported as a deviation.
   `service-fair` at 200k and at 560k, in the registered order), then E10 as in "Run plan for E10
   and E11", then E4 as in "Run plan for E4" with 3 blocks. Only one session drives the lab hosts.
 
+## Native RocksDB at 4 and 6 databases, completing M5 (registered 2026-12-08, before any run)
+
+M5 measured native RocksDB at N = 1 and 8 only (`--native-counts 1,8`), so the paper's capacity
+figure has no native points at N = 4 and 6, where the shared worker was measured. This fills them,
+reproducing M5's native arm.
+
+- **Run** after E4 ends (a waiting tmux session on malphite), on the same hosts: driver
+  `results/rdma/rdma_campaign.py` at this commit (the M5 driver cannot run native-only arms);
+  hosts file `rdma-hosts-m5.json` (M5's client build `~/lsm-tree/build/zyra-rdma` on pyke, the same
+  12 four-core slots alternating NUMA nodes) with the scratch directory changed to
+  `/dev/shm/sa29ali/m5n`, so the 50 M-key golden database is rebuilt by M5's build. M5's settings:
+  `R9_FLAGS["native"]`, 50 M keys, LZ4, batches of 100, WAL off, 30 s warm-up plus 120 s, every key
+  verified. Checked before registering: the current driver's native database configuration equals
+  M5's except for the run-time parameters E11 changed on purpose.
+- **Command:** `--experiment r9 --hosts rdma-hosts-m5n.json --out /tmp/sa29ali/runs/m5-native
+  --counts 4,6 --native-counts 4,6 --policies "" --repetitions 3 --seed-base 3200
+  --warmup-seconds 30 --duration-seconds 120 --results-name r9-native-4-6.jsonl` (native arms only;
+  N shuffled within each of 3 blocks).
+- **Reported** with `multiplex/analyze.py`'s M5 definitions: per-database writes/s in the window
+  and drain-inclusive, longest drain, slowest database's p99.9, client CPU per write; and the
+  shared/native drain-inclusive ratio at N = 4 and 6 against M5's shared arms (medians of three
+  blocks each, different days, same hosts and builds).
+- **No hypothesis**; descriptive. Whatever the result, Figure 1b and Table 6 show native at
+  N = 1, 4, 6, 8. No smoke test is run, because pyke is measuring E10; if the first trial fails,
+  the failure is recorded and the run is fixed before any reported trial.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
