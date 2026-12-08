@@ -139,6 +139,19 @@ restarted worker costs only a retry or a fall back to CPU compaction. On the dat
 side, the extension is a block-transform interface and a 532-line patch to 21 RocksDB
 source files, applied at build time to the pinned release.
 
+Earlier accelerated compaction systems serve one database and stop short of the full
+pipeline. LUDA, gLSM, gParaKV, and an MSST'24 design move parts of LevelDB compaction,
+such as merging or block building, onto a GPU~\cite{luda2020,glsm2024,gparakv2025,zhou2024msst},
+and an FPGA design pipelines merges inside X-Engine~\cite{fpga2020}; none reports compressing output blocks on
+the GPU or sharing one device across databases. CaaS-LSM shares stateless workers across
+RocksDB databases, but on CPUs~\cite{caaslsm2024}. We rebuilt the earlier GPU and FPGA
+stage placements inside RocksDB~11.8 on the same hardware. Leaving compression on the
+host costs 2.6--6.5$\times$ more host CPU per GiB, and full offload writes 1.30$\times$
+as fast as the best earlier placement with LZ4 and 1.93$\times$ with ZSTD
+(Section~\ref{sec:placement}). Where earlier designs win, we report it: without
+compression the advantage disappears, and gParaKV's key--value separation writes faster
+than inline RocksDB under its own driver (Section~\ref{sec:related}).
+
 Over 100-Gb/s RDMA, eight four-core in-memory databases shared one GPU at 98\%
 utilization (Figure~\ref{fig:teaser}c). Each database averaged 1.99$\times$ the write
 throughput of native RocksDB on the same cores, counted through compaction drain
@@ -267,7 +280,9 @@ CPUs.
   host's CPU (\yes) or stay on it (\no); --- marks a stage the system does not
   perform. \emph{Values} indicates inline storage versus key--value separation
   (sep.). \emph{Shared} means one worker serves multiple databases. \nd{} marks
-  features the paper does not report.}
+  features the paper does not report. We rebuilt the stage placements of Zhang et al.,
+  LUDA, MSST'24, gLSM, and gParaKV inside RocksDB (Section~\ref{sec:placement}) and also
+  ran LUDA's and gParaKV's own code.}
   \label{tab:related}
   \begin{tabular}{@{}lllcccc@{}}
     \toprule
@@ -552,7 +567,11 @@ database's drain-inclusive write rate. The modeled cost per billion writes is
 \end{equation}
 We also report the \emph{break-even GPU price} at which shared offload matches native
 RocksDB's cost per write. The model covers compute and accelerators, charges deferred
-compaction through the drain-inclusive rate, and excludes network transfer fees.
+compaction through the drain-inclusive rate, and excludes network transfer fees. AWS
+rates serve as a proxy for the hardware cost of an on-premises rack with RoCE, as in our
+experiments. On AWS itself, RDMA is available only through EFA on larger instance sizes,
+such as \texttt{g7e.8xlarge} and \texttt{c7i.48xlarge}, and EFA's SRD transport does not
+preserve the message order that our RDMA path relies on~\cite{awsefa,rdmacoreefa}.
 
 \begin{table}[t]
   \centering
@@ -690,9 +709,14 @@ shared worker extends the same hardware to the many small databases of a fleet.
 \label{sec:onedb}
 
 Sharing multiplies a per-database gain, so we first measure that gain with direct
-offload. On the A6000 server, we tuned both designs for each core count with the same
-search and measured five 300\,s windows after a 120\,s warm-up. Direct offload raised
-window throughput 1.56$\times$ on 4 cores (748k vs.\ 480k writes/s), 1.51$\times$ on 8, and
+offload. A single compaction shows the mechanism. On the A6000 server, one full
+compaction of a bottom level and eight overlapping newer files (0.6--0.7\,GiB, three
+runs each) ran 3.2--11.7$\times$ faster than in native RocksDB across six workloads, and
+host CPU per GiB fell 4.3--15.5$\times$. Our host cost stayed at 1.07--1.28 CPU-s/GiB
+for every value size and codec, while RocksDB's ranged from 4.6 to 19.9, highest with
+small values and ZSTD. In the whole database, we tuned both designs for each core count
+with the same search and measured five 300\,s windows after a 120\,s warm-up. Direct
+offload raised window throughput 1.56$\times$ on 4 cores (748k vs.\ 480k writes/s), 1.51$\times$ on 8, and
 1.79$\times$ on 16 (2.26M vs.\ 1.26M), and cut process CPU per write
 1.9--2.0$\times$. Native RocksDB throttled writes up to 5.8\% of the time; with offload,
 under 0.01\%. On 16 cores, p99.9 write latency was 8.9\,ms vs.\ 210\,ms.
@@ -747,7 +771,9 @@ with reads no longer competing with compaction for cores.
   merge (modeled on gLSM and gParaKV) and a GPU pipeline that leaves compression on the
   CPU (modeled on LUDA, MSST'24, and the FPGA design of Zhang et al.). Bold ratios compare that
   pipeline with full offload. Medians of three trials, each checked against native
-  RocksDB.}
+  RocksDB. This sweep and the single-compaction runs of Section~\ref{sec:onedb} are
+  separate campaigns, so absolute values differ; the comparison holds among the designs
+  shown.}
   \Description{Grouped bar chart of host CPU seconds per GiB for native RocksDB, GPU sort and merge, a GPU pipeline with CPU compression, and full offload, without compression, with LZ4, and with ZSTD.}
   \label{fig:placement}
 \end{figure}
@@ -763,9 +789,21 @@ block checksums on the host costs 2.6$\times$ as much host CPU per GiB under LZ4
 2.0--6.5$\times$. We also ran whole four-core databases with batched writes, three
 runs each, counting through compaction drain. Full offload wrote 1.30$\times$ as fast as the best earlier
 placement with LZ4 (753k vs.\ 577k writes/s, both tuned) and 1.93$\times$ as fast
-with ZSTD (475k vs.\ 246k, default settings), with 1.56$\times$ less CPU per write
-under LZ4. This is R4: a remote worker that
-returned uncompressed blocks would leave most of the cost on the client.
+with ZSTD (475k vs.\ 246k, default settings), with 1.58$\times$ less CPU per write
+under LZ4. The tuned LZ4 runs also show the backlog each design leaves: after the
+window, leftover compaction took 1.0\,s with full offload, 11.7\,s with the best earlier
+placement, and 42.1\,s with native RocksDB. The earlier placement's p99 write latency,
+13.6\,ms, was worse than native RocksDB's 7.3\,ms; full offload's was 5.5\,ms. This is
+R4: a remote worker that returned uncompressed blocks would leave most of the cost on
+the client.
+
+We also ran LUDA's own code~\cite{luda2020} on the same GPU, with each system's
+\texttt{db\_bench}: 10 million random 1\,KB writes from one thread on four cores, without
+compression, which LUDA does not support. LUDA wrote 2.6$\times$ as fast as the LevelDB it
+extends (116k vs.\ 44.6k writes/s) with 1.5$\times$ less CPU, while full offload matched
+native RocksDB (182k vs.\ 186k). Without compression and with one writer, our design has
+little to add, consistent with the uncompressed rebuild above. Absolute rates are not
+comparable across the two engines.
 
 \subsection{Remote Compaction Is Fast over RDMA}
 
@@ -997,10 +1035,14 @@ transfers~\cite{gpcomp2025}, and GCLComp lets the GPU initiate storage reads and
 writes~\cite{gclcomp2025}. gParaKV keeps values in logs
 and also accelerates garbage collection~\cite{gparakv2025}, while gLSM separates keys
 from value addresses inside the GPU~\cite{glsm2024}. We also ran gParaKV's own YCSB-A
-driver with one client thread, four cores, and 128-byte values. gParaKV reached
-238\,kops/s (median of two completed runs; a third crashed), against 182\,kops/s for
-RocksDB with our inline LZ4 offload. gParaKV separates keys from values in a different
-engine, so this comparison does not isolate the compaction path.
+driver on the same GPU with one client thread and four cores (medians of three runs;
+one of three gParaKV runs at 128\,B crashed). At 128-byte values gParaKV reached
+238\,kops/s, vs.\ 182\,kops/s for RocksDB with our LZ4 offload, yet both used about the
+same CPU (350 vs.\ 346 CPU-seconds, against 543 for native RocksDB). At 1\,KB values
+gParaKV reached 251\,kops/s on 105 CPU-seconds, RocksDB's own key--value separation
+(BlobDB) 168\,kops/s, and our inline offload 160\,kops/s. gParaKV separates keys from
+values in a different engine, so these runs do not isolate the compaction path;
+separation and full offload address different costs, and combining them is future work.
 The GPU designs in Table~\ref{tab:related} serve one database at a time.
 
 \paragraph{Sharing accelerators.}
@@ -1039,8 +1081,9 @@ Failure handling is covered by fault-injection tests in which the worker crashes
 mid-run; we have not yet measured a worker failure under a sustained multi-database load.
 
 \paragraph{Storage and scale.}
-The sharing study uses memory-backed storage with the WAL disabled, and the isolation
-study runs on one host. Sharing over RDMA with databases on NVMe, especially with ZSTD
+The sharing study uses memory-backed storage with the WAL disabled, runs all databases
+on one database host, and the isolation study runs on one host. The cost model omits
+RDMA NICs and switch ports, which native RocksDB does not need. Sharing over RDMA with databases on NVMe, especially with ZSTD
 or four-core clients, and isolation over RDMA remain to be measured. Database-host storage
 limited us to eight databases.
 
