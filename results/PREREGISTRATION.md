@@ -1663,6 +1663,88 @@ Hypotheses (medians over blocks, N = 8 or the largest N run):
 that on a shared drive, sharing the GPU lowers throughput; if Y-E10b fails, the latency claim is
 limited to a single database (N5).
 
+**Deviation, recorded 2026-12-08 before any E10 work (Saif's decision).** No dedicated drive is
+available on pyke. E10 uses pyke's system NVMe (Intel SSDPELKX010T8, 931.5 GB, ext4 `/`, shared
+with the operating system and other users; 42 GB free when checked) with: 20 M keys per database;
+N in {1, 2, 4}; trial databases under `/tmp/sa29ali/e10` on that drive; a guard that checks free
+space on `/` before each trial and every 10 s during it and aborts the trial (recorded as aborted,
+not as a result) if it falls below 15 GB; every trial copy deleted after its trial. The page cache
+cannot be dropped without root; this is recorded with each trial. Because the drive is shared, the
+host's load and the drive's background I/O before each trial are recorded, and the results are
+reported as measured on a shared system drive. The hypotheses are evaluated at N = 4.
+
+**Smoke tests (2026-12-08, not reported).** The driver options (`--db-scratch`, `--wal`,
+`--l0-triggers`, `--min-free-gb`) ran once on pyke's system drive with 1 M keys and N = 2 (native,
+`service-gpu`, `service-gpu-l0`): every key verified, the WAL was on, the level-0 trigger applied
+only to its arm, and the trial copies were deleted. With the guard set above the free space, both
+trials were refused and recorded with the guard's reason; the first version raised instead, and was
+fixed before this note. A local test with a stand-in `df` confirmed that the guard stops a running
+trial within 10 s and records it.
+
+## The shared worker at a fixed load, E11 (registered 2026-12-08, before any E11 run)
+
+The paper's fixed-load latency results (v3-openloop-fixed, N5) call the GPU inside one database
+process. E11 measures write latency at a fixed offered load through the shared worker, which is
+the paper's thesis.
+
+- **Setup.** M5 exactly (pyke clients, malphite worker over RDMA, K = 4, fair; 4-core databases,
+  50 M keys, LZ4, batches of 100, WAL off, `/dev/shm`), except that each database writes on a
+  fixed schedule (`--rate`, latency counted from each write's scheduled time) and the window is
+  60 s warm-up plus 180 s, then drain and full verification.
+- **Load.** Per-database offered rates derived from M5's native N = 8 window rate (402k writes/s
+  per database): 200k, 280k and 360k (50%, 70%, 90%) for both arms, and 560k for the shared
+  worker only (above native's peak). N = 8.
+- **Arms** (3 blocks, rate and arm shuffled within each block, seed 2300 + block): `native`,
+  `service-gpu`.
+- **Reported:** worst-database p99 and p99.9 write latency; schedule lag; achieved rate; client
+  CPU per write; longest drain; CPU fallbacks; verification.
+
+Hypotheses (medians over blocks):
+
+- **Y-E11a:** at 360k writes/s per database, the shared worker's worst-database p99.9 write
+  latency is at most 0.5× native's.
+- **Y-E11b:** at 560k writes/s per database, the shared worker meets the offered rate (achieved
+  within 2%) with worst-database p99.9 below 50 ms.
+
+**Decision rule.** Reported whatever the outcome. If Y-E11a fails, the paper's latency claims stay
+limited to direct offload (Table 6).
+
+**Smoke test (2026-12-08, not reported).** `--rates 200000 --service-only-rates 560000` ran once
+with 1 M keys and N = 2 on pyke and malphite (the E2-E5 builds): native and `service-fair` ran at
+200k, `service-fair` alone at 560k; every database met its offered rate, verified every key, and
+recorded its schedule lag; the shared worker had no CPU fallbacks.
+
+## Run plan for E10 and E11 (recorded 2026-12-08, before any E10 or E11 trial)
+
+Launched after Saif announced the runs in the lab's long-experiments channel. Driver:
+`results/rdma/rdma_campaign.py` at this commit, run on malphite from `/tmp/sa29ali/lsm-e`;
+builds `build/e-rdma` (pyke) and `build/e-cuda` (malphite), the E2-E5 builds (CUDA 12.8), not
+M5's. M5's environment is kept: server `LSM_RDMA_SERVER_BUDGET_MB=32768 LSM_RDMA_CACHE_MB=16384`,
+databases `LSM_RDMA_CACHE_MB=4096`. One pyke login is held open for the whole chain. E11 runs
+first, then E10; they never overlap.
+
+- **E11:** `--experiment r9 --counts 8 --native-counts 8 --policies fair --engines 4 --rates
+  200000,280000,360000 --service-only-rates 560000 --warmup-seconds 60 --duration-seconds 180
+  --seed-base 2299 --gpu-telemetry --results-name e11.jsonl` (repetition r uses seed 2299 + r, so
+  block 0 uses 2300).
+- **E10, calibration (not reported):** native only, N in {1, 2, 4}, closed loop, one repetition,
+  E10's settings (20 M keys, `--db-scratch /tmp/sa29ali/e10 --wal --min-free-gb 15`, 60 s
+  warm-up plus 300 s). The offered rate for each N is 70% of that run's mean drain-inclusive
+  writes/s per database, rounded down to 1,000, and is written to `e10-rates.json` before any
+  reported E10 trial.
+- **E10, closed loop:** `--counts 1,2,4 --native-counts 1,2,4 --policies fair --l0-triggers 16
+  --seed-base 2099 --results-name e10-closed.jsonl` with E10's settings; arms and N shuffled
+  within each of 3 blocks.
+- **E10, fixed load:** the driver offers one rate list to every N, so each N runs as its own
+  invocation (`--counts N --native-counts N --rates R_N --seed-base 2199`, results appended to
+  `e10-fixed.jsonl`), N = 1, 2, 4 in that order; arms are shuffled within each block, but N is
+  not shuffled across blocks. This deviates from the registration's "N shuffled within each block".
+- **Recorded per database** (as in the smoke test): device write MiB/s, device busy fraction and
+  queue depth for `nvme1n1`; IOPS are not recorded (the r9 driver has no `iostat`). The page cache
+  is never dropped (no root).
+- **Archive:** results are copied to `results/data/multiplex/e10` and `results/data/multiplex/e11`
+  as soon as each campaign ends, with the run log.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost

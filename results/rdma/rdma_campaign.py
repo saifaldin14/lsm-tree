@@ -476,8 +476,9 @@ R9_FLAGS = {
 }
 
 
-def database_copy_lines(scratch: str, golden: str, n: int) -> list[str]:
-    """Shell lines that make N fresh copies of the golden database on the client."""
+def database_copy_lines(scratch: str, golden: str, n: int, min_free_gb: int = 0) -> list[str]:
+    """Shell lines that make N fresh copies of the golden database on the client. With min_free_gb > 0
+    the copies are refused if the scratch file system has less free space than that (E10)."""
     golden_current = shlex.quote(f"{golden}/CURRENT")
     missing_golden = shlex.quote(f"golden database missing CURRENT: {golden}")
     lines = [
@@ -485,6 +486,10 @@ def database_copy_lines(scratch: str, golden: str, n: int) -> list[str]:
         f"if ! test -f {golden_current}; then echo {missing_golden} >&2; exit 1; fi; "
         'rm -rf "$D" && mkdir -p "$D" || exit 1'
     ]
+    if min_free_gb > 0:
+        lines.append(f"free=$(df --output=avail -BG \"$D\" | tail -1 | tr -dc 0-9); "
+                     f"if [ \"$free\" -lt {min_free_gb} ]; then echo \"guard refused $free\"; "
+                     f"echo 'free space below guard' >&2; exit 3; fi")
     for i in range(n):
         destination = f"$D/db{i}"
         lines.append(f"cp -a {shlex.quote(golden)} \"{destination}\" || exit 1; "
@@ -494,18 +499,28 @@ def database_copy_lines(scratch: str, golden: str, n: int) -> list[str]:
 
 
 def database_run_lines(cluster: Cluster, scratch: str, n: int, env: str, mode: str, options: str, records: int,
-                       seconds: tuple[int, int]) -> list[str]:
+                       seconds: tuple[int, int], min_free_gb: int = 0) -> list[str]:
     """Shell lines that run N databases at once on the client's db_slots, wait for them, print each one's
-    exit code, JSON result and last error output, and delete the copies."""
+    exit code, JSON result and last error output, and delete the copies. With min_free_gb > 0, a guard
+    checks the free space of the scratch file system every 10 s and stops the databases (printing
+    "guard abort") if it falls below that many GiB (E10)."""
     slots = cluster.config["client"]["db_slots"]
-    lines = [f"set -u; D={shlex.quote(f'{scratch}/r9')}"]
+    lines = [f"set -u; D={shlex.quote(f'{scratch}/r9')}", ": > $D/pids; SUBS=''"]
     for index in range(n):
         cores, node = slots[index]
+        # numactl execs the benchmark, so $! inside the subshell is the benchmark's own PID.
         lines.append(f"(LSM_TENANT=db{index} {env} numactl --physcpubind={cores} --preferred={node} "
                      f"{cluster.build}/lsm_system_bench --phase run --mode {mode} --dir $D/db{index} "
                      f"--records {records} --warmup-seconds {seconds[0]} --duration-seconds {seconds[1]} "
-                     f"{options} > $D/db{index}.json 2> $D/db{index}.err; echo $? > $D/db{index}.rc) &")
-    lines.append("wait")
+                     f"{options} > $D/db{index}.json 2> $D/db{index}.err & echo $! >> $D/pids; wait $!; "
+                     f"echo $? > $D/db{index}.rc) & SUBS=\"$SUBS $!\"")
+    if min_free_gb > 0:
+        lines.append(f"(while sleep 10; do free=$(df --output=avail -BG \"$D\" | tail -1 | tr -dc 0-9); "
+                     f"if [ \"$free\" -lt {min_free_gb} ]; then echo \"guard abort $free\" > $D/guard; "
+                     f"for p in $(cat $D/pids); do kill -TERM $p; done; break; fi; done) & GUARD=$!")
+    lines.append("wait $SUBS")
+    if min_free_gb > 0:
+        lines.append("kill $GUARD 2>/dev/null; test -f $D/guard && echo \"guard $(cat $D/guard)\"")
     lines.append("for f in $D/db*.rc; do echo rc $(basename $f .rc) $(cat $f); done")
     lines.append("for f in $D/db*.json; do printf 'json %s %s\\n' \"$(basename $f .json)\" \"$(tr -d '\\n' < $f)\"; done")
     lines.append("for f in $D/db*.err; do printf 'err %s %s\\n' \"$(basename $f .err)\" \"$(tail -c 300 $f | tr '\\n' ' ')\"; done")
@@ -527,34 +542,53 @@ def parse_database_output(text: str, record: dict, keep_timeline: bool = False) 
             record["results"][name] = result
         elif kind == "err" and value.strip():
             record["errors"][name] = value
+        elif kind == "guard":
+            record["guard"] = rest
 
 
 def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, seconds: tuple[int, int],
                   counts: list[int], engines: int, policies: list[str], seed_base: int = 900,
                   gpu_telemetry: bool = False, results_name: str = "r9-sharing.jsonl",
-                  native_counts: list[int] | None = None, server_env: str = "", client_env: str = "") -> None:
+                  native_counts: list[int] | None = None, server_env: str = "", client_env: str = "",
+                  rates: list[int] | None = None, service_only_rates: list[int] | None = None,
+                  db_scratch: str | None = None, wal: bool = False, l0_triggers: list[int] | None = None,
+                  min_free_gb: int = 0) -> None:
     """Several databases on the client machine sharing one remote GPU compaction server over RDMA
     (PREREGISTRATION.md, GPU multiplexing, M2; capacity curve, M5). The client's "db_slots" lists
     [cores, node] for each database in order; the server is restarted for every trial. With
-    gpu_telemetry, nvidia-smi samples the GPU host once a second during every service trial."""
+    gpu_telemetry, nvidia-smi samples the GPU host once a second during every service trial.
+
+    Options for E10 and E11 (PREREGISTRATION.md), all off by default so earlier commands are unchanged:
+    rates gives fixed per-database offered rates (each trial runs at one rate; service_only_rates run
+    for the service arms only); db_scratch puts the golden and trial databases in that directory
+    instead of the configured scratch; wal keeps the write-ahead log on (no sync per write);
+    l0_triggers adds a service-fair arm per level-0 trigger (design "service-fair-l0-T"); min_free_gb
+    refuses or stops a trial when the scratch file system has less free space."""
     c, g = cluster.config["client"], cluster.config["gpu"]
     gpu_build = g.get("build", cluster.build)
-    scratch = cluster.config["scratch"]
+    scratch = db_scratch or cluster.config["scratch"]
     golden = f"{scratch}/rdma-golden-{records}"
     if "done" not in cluster.run(c["host"], f"test -f {golden}.done && echo done || true"):
         cluster.run(c["host"], f"mkdir -p {scratch} && rm -rf {golden} && {cluster.build}/lsm_system_bench --phase preload "
                                f"--dir {golden} --records {records} --threads 8 > {golden}.json 2>&1 && touch {golden}.done")
     results = out / results_name
-    done = {(r["repetition"], r["design"], r["instances"]) for r in map(json.loads, results.open())} \
+    done = {(r["repetition"], r["design"], r["instances"], r.get("rate")) for r in map(json.loads, results.open())} \
         if results.exists() else set()
+    services = [f"service-{policy}" for policy in policies] + [f"service-fair-l0-{t}" for t in (l0_triggers or [])]
     for repetition in range(1, repetitions + 1):
-        order = [(f"service-{policy}", n) for n in counts for policy in policies]
-        order += [("native", n) for n in (native_counts or sorted({counts[0], counts[-1]}))]
+        base = [(design, n) for n in counts for design in services]
+        base += [("native", n) for n in (native_counts or sorted({counts[0], counts[-1]}))]
+        if rates:
+            order = [(d, n, r) for d, n in base for r in rates]
+            order += [(d, n, r) for d, n in base if d != "native" for r in (service_only_rates or [])]
+        else:
+            order = [(d, n, None) for d, n in base]
         random.Random(seed_base + repetition).shuffle(order)
-        for design, n in order:
-            if (repetition, design, n) in done:
+        for design, n, rate in order:
+            if (repetition, design, n, rate) in done:
                 continue
             record = {"experiment": "r9", "repetition": repetition, "design": design, "instances": n,
+                      "rate": rate, "wal": wal, "db_scratch": db_scratch,
                       "engines": engines if design != "native" else None,
                       "server_env": server_env if design != "native" else None,
                       "client_env": client_env if design != "native" else None,
@@ -566,23 +600,35 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
             try:
                 env, mode, flags = "", "native_cpu", R9_FLAGS["native"]
                 if design != "native":
-                    policy = design.split("-", 1)[1]
+                    policy = design.split("-")[1]
                     server = cluster.start(g["host"], f"{GPU_SERVER_ENV} {server_env} LSM_SCHEDULER_LOG=1 {pin(g)} {gpu_build}/"
                                                       f"lsm_compaction_server --listen rdma://{g['rdma_address']}:0 "
                                                       f"--backend cuda_merge --engines {engines} --scheduler {policy}", log)
                     env = f"LSM_RDMA_PUSH=1 LSM_REMOTE_ENDPOINT={server[1]} LSM_REMOTE_CONNECTIONS=4 {client_env}"
                     mode, flags = "remote_merge", R9_FLAGS["service"]
                     record["server_cpu_before"] = cluster.cpu_seconds(g["host"], server[0])
+                flags = dict(flags)
+                if wal:
+                    flags["disable-wal"] = False
+                if rate:
+                    flags["rate"] = rate
+                if design.startswith("service-fair-l0-"):
+                    flags["l0-trigger"] = int(design.rsplit("-", 1)[1])
+                record["flags"] = flags
                 options = " ".join(f"--{k} {str(v).lower() if isinstance(v, bool) else v}" for k, v in flags.items())
-                copy = database_copy_lines(scratch, golden, n)
-                lines = database_run_lines(cluster, scratch, n, env, mode, options, records, seconds)
+                copy = database_copy_lines(scratch, golden, n, min_free_gb)
+                lines = database_run_lines(cluster, scratch, n, env, mode, options, records, seconds, min_free_gb)
+                # With the free-space guard (E10), a refused or stopped trial is recorded, not raised.
+                guarded = min_free_gb > 0
                 if gpu_telemetry and server:
                     # Copy first, so the GPU samples cover only the databases' run.
-                    cluster.run(c["host"], "bash -c " + shlex.quote("\n".join(copy)))
+                    copied = cluster.run(c["host"], "bash -c " + shlex.quote("\n".join(copy)), check=not guarded)
+                    if "guard refused" in copied:
+                        lines = [lines[0], "echo 'guard refused before run'"]
                     sampler = cluster.start_gpu_sampler(g["host"], sampler_log)
                 else:
                     lines = copy + lines[1:]
-                text = cluster.run(c["host"], "bash -c " + shlex.quote("\n".join(lines)))
+                text = cluster.run(c["host"], "bash -c " + shlex.quote("\n".join(lines)), check=not guarded)
                 if server:
                     after = cluster.cpu_seconds(g["host"], server[0])
                     before = record.pop("server_cpu_before")
@@ -597,7 +643,7 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                     record["server_statistics"] = cluster.statistics(g["host"], log)
             append(results, record)
             ops = [r["throughput"]["ops_per_second"] for r in record["results"].values()]
-            print(f"r9 repetition {repetition} {design} N={n}: per-database "
+            print(f"r9 repetition {repetition} {design} N={n} rate={rate}: per-database "
                   f"{[round(o / 1e3) for o in ops]} k ops/s, exits {record['exit_codes']}", flush=True)
 
 
@@ -698,8 +744,11 @@ def experiment_r10(cluster: Cluster, out: Path, repetitions: int, records: int, 
 
 def experiment_r11(cluster: Cluster, out: Path, repetitions: int, records: int, seconds: tuple[int, int], n: int,
                    engines: int, pools: list[str], seed_base: int = 1400, transport: str = "rdma",
-                   cpu_pool_host: dict | None = None) -> None:
+                   cpu_pool_host: dict | None = None, cpu_backend: str = "cpu_merge") -> None:
     """Compare native RocksDB, a shared GPU, and CPU worker pools for N databases.
+
+    cpu_backend selects the pool's server backend: cpu_merge (reference merge, E5) or rocksdb_merge
+    (RocksDB's own compaction code, E9).
 
     CPU workers may run on a separate host. The request transport can be RDMA
     or TCP; CPU-pool trials wait for their selected worker cores to be free.
@@ -717,7 +766,7 @@ def experiment_r11(cluster: Cluster, out: Path, repetitions: int, records: int, 
         cluster.run(host, f"mkdir -p {scratch}")
     arms = {"service-gpu": ("cuda_merge", g["cores"], engines), "native": (None, None, None)}
     for cores in pools:
-        arms[f"service-cpu-{server_threads(cores)}"] = ("cpu_merge", cores, server_threads(cores))
+        arms[f"service-cpu-{server_threads(cores)}"] = (cpu_backend, cores, server_threads(cores))
     for repetition in range(1, repetitions + 1):
         order = list(arms)
         random.Random(seed_base + repetition).shuffle(order)
@@ -725,7 +774,7 @@ def experiment_r11(cluster: Cluster, out: Path, repetitions: int, records: int, 
             if (repetition, design) in done:
                 continue
             backend, cores, slots = arms[design]
-            service_host = cpu_pool_host if backend == "cpu_merge" else g
+            service_host = cpu_pool_host if backend in ("cpu_merge", "rocksdb_merge") else g
             service_build = service_host.get("build", cluster.build)
             service_node = service_host["node"]
             record = {"experiment": "r11", "repetition": repetition, "design": design, "instances": n,
@@ -736,7 +785,7 @@ def experiment_r11(cluster: Cluster, out: Path, repetitions: int, records: int, 
                                        if backend else None),
                       "load_before": {"client": cluster.load(c["host"]), "gpu": cluster.load(g["host"]),
                                       "cpu_pool": cluster.load(cpu_pool_host["host"])}}
-            if backend == "cpu_merge":
+            if backend in ("cpu_merge", "rocksdb_merge"):
                 record["free_threads_wait"] = cluster.wait_for_free_threads(service_host["host"], slots)
             else:
                 record["gpu_host_busy_threads"] = cluster.busy_threads(g["host"])
@@ -802,6 +851,15 @@ def main() -> int:
                         help="r11: semicolon-separated CPU lists for the selected CPU-pool host")
     parser.add_argument("--transport", choices=["rdma", "tcp"], default="rdma", help="r11: worker transport")
     parser.add_argument("--cpu-host", help="r11: hosts-config key for the CPU-pool host (default: GPU host)")
+    parser.add_argument("--cpu-backend", choices=["cpu_merge", "rocksdb_merge"], default="cpu_merge",
+                        help="r11: CPU-pool server backend (E9 uses rocksdb_merge)")
+    parser.add_argument("--rates", help="r9: comma-separated fixed per-database offered rates (E11)")
+    parser.add_argument("--service-only-rates", help="r9: rates run only for service arms (E11)")
+    parser.add_argument("--db-scratch", help="r9: directory for the golden and trial databases (E10)")
+    parser.add_argument("--wal", action="store_true", help="r9: keep the write-ahead log on, no sync per write (E10)")
+    parser.add_argument("--l0-triggers", help="r9: comma-separated level-0 triggers for extra service-fair arms (E10)")
+    parser.add_argument("--min-free-gb", type=int, default=0,
+                        help="r9: refuse or stop a trial below this many GiB free in the scratch file system (E10)")
     arguments = parser.parse_args()
     cluster = Cluster(json.loads(arguments.hosts.read_text()))
     arguments.out.mkdir(parents=True, exist_ok=True)
@@ -817,7 +875,12 @@ def main() -> int:
                       [int(n) for n in arguments.counts.split(",")], arguments.engines, arguments.policies.split(","),
                       arguments.seed_base, arguments.gpu_telemetry, arguments.results_name,
                       [int(n) for n in arguments.native_counts.split(",")] if arguments.native_counts else None,
-                      arguments.server_env, arguments.client_env)
+                      arguments.server_env, arguments.client_env,
+                      [int(r) for r in arguments.rates.split(",")] if arguments.rates else None,
+                      [int(r) for r in arguments.service_only_rates.split(",")] if arguments.service_only_rates else None,
+                      arguments.db_scratch, arguments.wal,
+                      [int(t) for t in arguments.l0_triggers.split(",")] if arguments.l0_triggers else None,
+                      arguments.min_free_gb)
     elif arguments.experiment == "r10":
         experiment_r10(cluster, arguments.out, arguments.repetitions or 3, arguments.records,
                        (arguments.warmup_seconds, arguments.duration_seconds), arguments.instances,
@@ -829,7 +892,7 @@ def main() -> int:
         experiment_r11(cluster, arguments.out, arguments.repetitions or 3, arguments.records,
                        (arguments.warmup_seconds, arguments.duration_seconds), arguments.instances,
                        arguments.engines, arguments.pools.split(";"), transport=arguments.transport,
-                       cpu_pool_host=cpu_pool_host)
+                       cpu_pool_host=cpu_pool_host, cpu_backend=arguments.cpu_backend)
     elif arguments.experiment == "r8":
         experiment_r8(cluster, arguments.out, arguments.repetitions or 3, arguments.records,
                       (arguments.warmup_seconds, arguments.duration_seconds),
