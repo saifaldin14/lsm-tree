@@ -60,7 +60,7 @@ def main():
 
     ax.plot(shared, [table[("service-fair", n)]["drain_incl"] / 1e3 for n in shared], "-D", color=SHARED,
             markersize=3.5, linewidth=1.3, label="Shared GPU")
-    ax.plot(native, [table[("native", n)]["drain_incl"] / 1e3 for n in native], "--s", color=NATIVE,
+    ax.plot(native, [table[("native", n)]["drain_incl"] / 1e3 for n in native], "s", linestyle="none", color=NATIVE,
             markersize=3.5, linewidth=1.1, label="Native RocksDB")
     for n in native:
         if ("service-fair", n) in table:

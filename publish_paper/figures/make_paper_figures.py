@@ -76,16 +76,18 @@ def rdma():
     summary = analyze_r7.summarize(analyze_r7.load(root))
     analyze_r7.summarize_direct(analyze_r7.load(root.parent / "r7-direct" / "out" / "r7"), summary)
     workloads = [(w, t) for w, t in analyze_r7.WORKLOADS if "remote-gpu-rdma" in summary.get(w, {})]
-    rows = [("direct-native", "Native RocksDB (local)"), ("direct-cpu-rdma", "Remote CPU worker"),
+    rows = [("direct-native", "Native RocksDB"), ("direct-cpu-rdma", "Remote CPU worker"),
             ("remote-gpu-rdma", "Shared worker (GPU)")]
     parts = [("native", "Native compaction", NATIVE), ("db", "Client file I/O", "#9e9e9e"),
              ("rdma", "RDMA transfer", BLUE), ("cpu_server", "Remote CPU merge", GREEN),
              ("gpu", "GPU worker", OURS)]
-    fig, axes = plt.subplots(1, 2, figsize=(FULL_WIDTH, 2.45), gridspec_kw={"width_ratios": [2.2, 1]})
+    fig, axes = plt.subplots(1, 2, figsize=(FULL_WIDTH, 2.75), gridspec_kw={"width_ratios": [2.2, 1]})
     time_ax, cpu_ax = axes
     labels, y = [], 0
     seen = set()
     for w, title in workloads:
+        labels.append((y, f"$\\bf{{{title.replace(' ', '~')}}}$"))
+        y += 1
         for key, name in rows:
             entry = summary[w].get(key)
             if not entry:
@@ -105,9 +107,9 @@ def rdma():
                         (GREEN if key == "direct-cpu-rdma" else NATIVE))
             cpu_ax.annotate(f"{entry['cpu_gib']:.2f}", (entry["cpu_gib"], y), xytext=(3, 0),
                             textcoords="offset points", va="center", fontsize=6.4, color=INK)
-            labels.append((y, f"{title}: {name}"))
+            labels.append((y, name))
             y += 1
-        y += 0.6
+        y += 0.3
     for ax in axes:
         ax.set_yticks([p for p, _ in labels])
         ax.invert_yaxis()
@@ -187,31 +189,73 @@ def burst():
     save(fig, "paper_burst")
 
 
+def ycsb_full():
+    """{(workload, distribution, cores): ours/native drain-inclusive ops/s}, paired within blocks, median of
+    blocks (E1, results/data/campaigns/ycsb-full.jsonl; every run verified)."""
+    import json
+    pairs = defaultdict(dict)
+    for line in (RESULTS / "data" / "campaigns" / "ycsb-full.jsonl").read_text().splitlines():
+        record = json.loads(line)
+        trial, result = record["trial"], record["result"]
+        assert record["exit_code"] == 0 and "keys" in (result.get("verification") or {})
+        key = (trial["workload"], trial["distribution"], trial["cores"], trial["block"])
+        pairs[key][trial["design"]] = result["ingest_and_compact"]["ops_per_second"]
+    ratios = defaultdict(list)
+    for (workload, distribution, cores, _), arms in pairs.items():
+        ratios[(workload, distribution, cores)].append(arms["full"] / arms["native"])
+    return {key: statistics.median(values) for key, values in ratios.items()}
+
+
 def workloads():
     rename = {"Meta's production model, write-heavy": "ZippyDB model, 50% writes (our variant)",
               "Meta's production model, 85% reads": "ZippyDB model as published, 85% reads",
               "Other programs using the database's cores": "Other processes on the database's cores"}
-    rows = [row for row in make_readme_figures.workload_rows() if row[2]]
+    rows = [row for row in make_readme_figures.workload_rows() if row[2] and not row[1].startswith("YCSB")]
     colours = {"Write-heavy": OURS, "Busy machine": BLUE, "Read-heavy": NATIVE}
-    fig, ax = plt.subplots(figsize=(FULL_WIDTH, 2.55))
+    names = {"Busy machine": "CPU-contended host"}
+    fig, (ax, yax) = plt.subplots(1, 2, figsize=(FULL_WIDTH, 2.8), gridspec_kw={"width_ratios": [1.2, 1]})
     y, ticks, group_seen = 0, [], set()
     for group, label, settings in rows:
         for setting, ratio in settings:
-            ax.barh(y, ratio, 0.75, color=colours[group], label=group if group not in group_seen else None)
+            ax.barh(y, ratio, 0.75, color=colours[group],
+                    label=names.get(group, group) if group not in group_seen else None)
             group_seen.add(group)
-            ax.annotate(f"{ratio:.2f}×  {setting}", (ratio, y), xytext=(3, 0), textcoords="offset points",
-                        va="center", fontsize=6.2, color=INK)
+            ax.annotate(f"{ratio:.2f}×  {setting.replace(' of each core taken', ' taken')}", (ratio, y), xytext=(3, 0), textcoords="offset points",
+                        va="center", fontsize=6.0, color=INK)
             ticks.append((y, rename.get(label, label) if setting == settings[0][0] else ""))
             y += 1
         y += 0.4
     ax.axvline(1.0, color=INK, linewidth=0.6)
     ax.set_yticks([t for t, _ in ticks])
-    ax.set_yticklabels([text for _, text in ticks], fontsize=6.4)
+    ax.set_yticklabels([text for _, text in ticks], fontsize=6.2)
     ax.invert_yaxis()
-    ax.set_xlim(0, 3.1)
-    ax.set_xlabel("Throughput relative to native RocksDB (direct offload)")
-    ax.legend(fontsize=6.4, loc="lower right")
-    fig.tight_layout(pad=0.3)
+    ax.set_xlim(0, 3.4)
+    ax.set_xlabel("Throughput relative to native RocksDB")
+    ax.set_title("(a) Production-modeled workloads")
+    handles, names_ = ax.get_legend_handles_labels()
+    fig.legend(handles, names_, fontsize=6.2, loc="lower left", ncol=3, bbox_to_anchor=(0.12, 0.0))
+
+    ycsb = ycsb_full()
+    series = [(8, "uniform", "8 cores, uniform", "#E69F00", None), (8, "zipfian", "8 cores, Zipfian", "#E69F00", "////"),
+              (16, "uniform", "16 cores, uniform", OURS, None), (16, "zipfian", "16 cores, Zipfian", OURS, "////")]
+    width = 0.2
+    for i, workload in enumerate("ABCDEF"):
+        for j, (cores, distribution, label, colour, hatch) in enumerate(series):
+            key = (workload, "latest" if workload == "D" else distribution, cores)
+            if workload == "D" and distribution == "zipfian" or key not in ycsb:
+                continue
+            x = i + (j - 1.5) * width
+            yax.bar(x, ycsb[key], width * 0.92, color=colour if not hatch else "white", edgecolor=colour,
+                    hatch=hatch, linewidth=0.6, label=label if i == 0 else None)
+    yax.axhline(1.0, color=INK, linewidth=0.6)
+    yax.set_xticks(range(6))
+    yax.set_xticklabels(list("ABCDEF"), fontsize=7)
+    yax.set_xlabel("YCSB workload")
+    yax.set_ylim(0, 2.1)
+    yax.set_ylabel("Throughput relative to native RocksDB")
+    yax.set_title("(b) YCSB A–F, drain-inclusive")
+    yax.legend(fontsize=5.8, loc="upper center", ncol=2)
+    fig.tight_layout(pad=0.3, w_pad=1.2, rect=(0, 0.07, 1, 1))
     save(fig, "paper_workloads")
 
 

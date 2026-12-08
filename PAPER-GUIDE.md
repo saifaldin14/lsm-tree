@@ -225,9 +225,11 @@ E8 came from the first critique round and are proposed, not yet approved. Each r
 | E10 | **Sharing on durable storage over RDMA** | Every multi-database result is in memory with the WAL off | RubbleDB, Spooky, ADOC | One database on NVMe (N5, N6) | 1, 4, 8 databases on the client's drive with the WAL on; native, shared GPU, shared GPU with level-0 trigger 16; closed loop and a fixed load at 70% of native's peak |
 
 **Run status:**
-- E1: registered (commit 0243b26, pushed), running on Zyra since 2026-11-26 in tmux session
-  `e1` (`~/lsm-tree/e1_run.sh`, output `/tmp/sa29ali/campaigns/ycsb-full`, 162 runs). To
-  resume after an interruption, rerun the script. Archive to `results/data/campaigns/` when done.
+- E1: done. 162 runs on Zyra, all verified; archived 2026-12-08 to
+  `results/data/campaigns/ycsb-full.jsonl` (outcome in the registration: Y-E1a, b, c supported)
+  and used in Figure 7b and Sections 6.1 and 8.
+- E4: queued on malphite (tmux `e4`, log `/tmp/sa29ali/e4.log`) to start when the E10/E11 chain
+  ends; run plan recorded in the registration before any E4 trial.
 - E2–E5: registered (commit 6b70430, pushed). Drivers smoke-tested on Malphite and Pyke
   (not reported). Fresh build of the registered sources on Malphite's local disk
   (`/tmp/sa29ali/lsm-e`, CUDA 12.8, sm_86). Chain `results/e_chain.sh` runs E4 → E3 → E2 →
