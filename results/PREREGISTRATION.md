@@ -1766,6 +1766,27 @@ Like the registered command, it does not pass M5's RDMA buffer environment
 defaults, as in the 2026-11-26 smoke test. Builds: `build/e-rdma` and `build/e-cuda`, as for E10
 and E11. Results and the run log are archived to `results/data/rdma/e4`.
 
+## Faster schedule for E4 and E10 (recorded 2026-12-08 13:59, before any E4 or E10 trial)
+
+Saif asked for results the same day, so E4 and E10 are cut as follows. E11 is unchanged.
+Every cut is decided before any E4 or E10 trial and is reported as a deviation.
+
+- **Order:** E4 runs first, right after the last E11 trial, then E10. The separate E10
+  calibration is dropped.
+- **E4:** as in its run plan, but 2 blocks instead of 3 (`--repetitions 2`).
+- **E10, closed loop:** N in {1, 4} (not 1, 2, 4); arms native and shared GPU with fair
+  scheduling only (the level-0 trigger 16 arm is dropped); 2 blocks (`--repetitions 2`);
+  M5's window, 30 s warm-up plus 120 s, instead of 60 s plus 300 s. Other E10 settings are
+  unchanged (20 M keys, `--db-scratch /tmp/sa29ali/e10 --wal --min-free-gb 15`, seed base
+  2099, M5's environment).
+- **E10, fixed load:** N = 4 only, 2 blocks, the same window, seed base 2199. The offered rate
+  is 70% of the closed-loop native N = 4 rate (median over blocks of the mean drain-inclusive
+  writes/s per database), rounded down to 1,000, written to `e10-rates.json` before any
+  fixed-load trial.
+- **Consequences, stated in advance:** with 2 blocks, medians are means of two; with N = 2
+  dropped the curve has two points; the level-0 trigger question stays open; the shorter
+  window gives compaction less time to reach steady state on NVMe.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
