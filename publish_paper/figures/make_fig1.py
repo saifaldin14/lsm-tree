@@ -78,10 +78,15 @@ def main():
 
     busy = [table[("service-fair", n)]["gpu"] for n in shared]
     gpu_ax.bar(shared, busy, width=1.1, color=SHARED, alpha=0.35)
+    # Utilization law (Section 5): each database adds the utilization one database induces alone.
+    one = table[("service-fair", shared[0])]["gpu"]
+    xs = [x / 10 for x in range(10, 86)]
+    gpu_ax.plot(xs, [min(100.0, x * one) for x in xs], "--", color=INK, linewidth=0.9,
+                label=f"Predicted: N × {one:.0f}%")
+    gpu_ax.legend(fontsize=6.2, loc="upper left", frameon=False, handlelength=1.6, borderaxespad=0.1)
     for n, value in zip(shared, busy):
-        gpu_ax.annotate(f"{value:.0f}%", (n, value), xytext=(0, 1.5), textcoords="offset points", ha="center",
-                        va="bottom", fontsize=7, color=INK)
-    gpu_ax.set_ylim(0, 115)
+        gpu_ax.annotate(f"{value:.0f}%", (n, 2), ha="center", va="bottom", fontsize=6.8, color=INK)
+    gpu_ax.set_ylim(0, 125)
     gpu_ax.set_yticks([0, 50, 100])
     gpu_ax.set_xticks(shared)
     gpu_ax.set_xlabel("Databases per GPU")

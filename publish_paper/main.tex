@@ -78,7 +78,8 @@ the network limits throughput instead.
   \caption{Sharing one RTX PRO 6000 Blackwell among four-core RocksDB databases over
   100-Gb/s RDMA. (b) Per-database write throughput counted through compaction drain,
   with the ratio to native RocksDB on the same cores. (c) Sampled GPU utilization
-  during the write window. Medians of three trials; native RocksDB was measured at one
+  during the write window; the dashed line is the prediction from one database
+  (Equation~\ref{eq:capacity}). Medians of three trials; native RocksDB was measured at one
   and eight databases. Panel (a) shows the target deployment; in our experiments all
   databases run on one client host.}
   \label{fig:teaser}
@@ -147,8 +148,8 @@ the network limits throughput instead (Section~\ref{sec:where}).
         CPU fallback, while RocksDB keeps its files (Section~\ref{sec:design}).
   \item A capacity and cost study over RDMA in which up to eight databases share one
         GPU, raising its utilization from 19\% to 98\% and lowering modeled cost per
-        write 4.4$\times$ to within 5\% of native RocksDB
-        (Section~\ref{sec:pays}).
+        write 4.4$\times$ to within 5\% of native RocksDB, with a sizing rule that
+        predicts the saturation point from one database (Section~\ref{sec:pays}).
     \item Measurements of why the design works and where it applies: per-database
         throughput and tail latency, stage placement against rebuilt earlier designs,
         engine sizing, operation under bursts, and the effect of workload, storage, and
@@ -438,7 +439,7 @@ Table~\ref{tab:hardware} lists the machines. The main sharing study runs RocksDB
 a client host with 48 physical cores (96 hardware threads) on two NUMA nodes,
 alternating databases across the nodes. A 100-Gb/s RoCE link (ConnectX-6 Dx,
 92\,Gb/s measured) connects it to a worker host with a 10-core Intel Xeon Silver 4210R
-and an NVIDIA RTX PRO 6000 Blackwell (96\,GiB). Same-host, isolation,
+and an NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition (96\,GiB). Same-host, isolation,
 stage-placement, workload, and SATA experiments run on a four-socket Intel Xeon Gold
 5220 server with an NVIDIA RTX A6000 (48\,GiB) and 94\,GB of memory-backed storage
 (\texttt{/dev/shm}). The TCP study links the 48-core client over our lab network to the
@@ -478,8 +479,7 @@ workload runs use longer windows, given with their results. We report medians of
 trials or blocks unless noted. Because fast offload can defer compaction past the
 window, the main metric of the sharing study is \emph{drain-inclusive throughput}:
 all writes from the start of warm-up divided by the time until leftover compaction
-finishes. Archived plot legends call the shared worker the ``service'' and the
-databases ``tenants.'' We registered hypotheses for the remote capacity, isolation, burst,
+finishes.  We registered hypotheses for the remote capacity, isolation, burst,
 production-modeled workload, eight-core NVMe, and energy campaigns before running them.
 Runs added afterward are marked exploratory.
 
@@ -489,7 +489,8 @@ We price consumed cores and GPUs at AWS EC2 us-east-1 on-demand Linux rates
 with at least its memory capacity and bandwidth, minus the instance's physical cores
 at the \texttt{c7i.xlarge} rate (\$0.08925 per core-hour). The 48-GiB RTX A6000 is
 priced as an NVIDIA L40S (\texttt{g6e.xlarge}, \$1.6825/hr net), and the 96-GiB RTX
-PRO 6000 Blackwell as the same GPU in \texttt{g7e.2xlarge} (\$3.0061/hr net). Let $N$
+PRO 6000 Blackwell as its Server Edition in \texttt{g7e.2xlarge} (\$3.0061/hr net), the
+closest AWS offering to our lower-power Max-Q Workstation Edition. Let $N$
 databases of $c$ cores each share one GPU and $c_w=4$ worker cores, and let each
 database write $W$ writes/s in the window. The modeled cost per billion writes is
 \begin{equation}
@@ -512,7 +513,7 @@ rates, and excludes network transfer fees.
     \midrule
     Physical CPU core & \texttt{c7i.xlarge} (2 cores, \$0.1785/hr) & --- & 0.08925 \\
     RTX A6000 proxy   & L40S (\texttt{g6e.xlarge}, net of 2 cores) & 48\,GiB & 1.6825 \\
-    RTX PRO 6000      & Blackwell (\texttt{g7e.2xlarge}, net of 4 cores) & 96\,GiB & 3.0061 \\
+        RTX PRO 6000      & Server Ed.\ (\texttt{g7e.2xlarge}, net of 4 cores) & 96\,GiB & 3.0061 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -525,33 +526,31 @@ on the Blackwell host over 100-Gb/s RDMA. Native databases run four client threa
 offloaded databases eight, on the same four cores. Section~\ref{sec:sizing} explains the
 choice of four engines. Figure~\ref{fig:teaser} and Table~\ref{tab:m5} give the results.
 
-\begin{table*}[t]
+\begin{table}[t]
   \centering
   \footnotesize
-  \setlength{\tabcolsep}{4.5pt}
-  \caption{Sharing one RTX PRO 6000 Blackwell over 100-Gb/s RDMA (medians of three
-  trials, four cores per database, fair scheduling, $K=4$ engines unless noted).
-  Window and drain-inclusive rates are per-database means. Drain-inclusive rates
-  count all writes through post-window compaction drain; worker cores and drain are
-  measured over the full run; cost uses write-window throughput via
-  Equation~\eqref{eq:cost}.}
+  \setlength{\tabcolsep}{2.3pt}
+  \caption{Sharing one RTX PRO 6000 Blackwell over 100-Gb/s RDMA: per-database means,
+  medians of three trials, four cores per database, fair scheduling. \emph{Window} and
+  \emph{Drain} are writes/s in the window and counted through compaction drain;
+  \emph{Tail} is the longest drain; cost uses window rates (Equation~\ref{eq:cost}).}
   \label{tab:m5}
-  \begin{tabular}{@{}lrrrrrrrrrr@{}}
+  \begin{tabular}{@{}lrrrrrrr@{}}
     \toprule
-    Configuration & $N$ & Window & Drain-incl. & Share of & Agg.\ window & GPU & Longest & Worker & Worst & Cost \\
-                  &     & (k writes/s) & (k writes/s) & $N{=}1$ & (M writes/s) & busy & drain (s) & cores & p99.9 (ms) & (\$/B) \\
+    Design & $N$ & Window & Drain & GPU & Tail & p99.9 & Cost \\
+           &     & (k/s) & (k/s) & busy & (s) & (ms) & (\$/B) \\
     \midrule
-    Native RocksDB & 1 & 475 & 465 & 1.00 & 0.47 & 0\%  & 6.3  & --- & 10.5 & 0.209 \\
-    Native RocksDB & 8 & 402 & 394 & 0.85 & 3.22 & 0\%  & 8.5  & --- & 11.0 & 0.246 \\
+    Native & 1 & 475 & 465 & ---  & 6.3  & 10.5 & 0.209 \\
+    Native & 8 & 402 & 394 & ---  & 8.5  & 11.0 & 0.246 \\
     \midrule
-    Shared GPU ($K{=}4$) & 1 & 918 & 914 & 1.00 & 0.92 & 19\% & 0.9  & 0.4 & 8.1 & 1.126 \\
-    Shared GPU ($K{=}4$) & 4 & 872 & 865 & 0.95 & 3.49 & 72\% & 1.7  & 1.3 & 8.9 & 0.381 \\
-    Shared GPU ($K{=}4$) & 6 & 830 & 816 & 0.89 & 4.98 & 96\% & 3.5  & 1.7 & 8.9 & 0.307 \\
-    Shared GPU ($K{=}4$) & 8 & 837 & 783 & 0.86 & 6.70 & 98\% & 10.9 & 1.8 & 7.6 & 0.258 \\
-    Shared GPU ($K{=}8$) & 8 & 834 & 784 & 0.86 & 6.67 & 96\% & 10.0 & 1.8 & 7.9 & 0.259 \\
+    Shared, $K{=}4$ & 1 & 918 & 914 & 19\% & 0.9  & 8.1 & 1.126 \\
+    Shared, $K{=}4$ & 4 & 872 & 865 & 72\% & 1.7  & 8.9 & 0.381 \\
+    Shared, $K{=}4$ & 6 & 830 & 816 & 96\% & 3.5  & 8.9 & 0.307 \\
+    Shared, $K{=}4$ & 8 & 837 & 783 & 98\% & 10.9 & 7.6 & 0.258 \\
+    Shared, $K{=}8$ & 8 & 834 & 784 & 96\% & 10.0 & 7.9 & 0.259 \\
     \bottomrule
   \end{tabular}
-\end{table*}
+\end{table}
 
 \paragraph{Throughput.}
 With one database, offload nearly doubles drain-inclusive throughput (914k against
@@ -574,6 +573,25 @@ matching 2.01$\times$ at eight databases, with FIFO scheduling within 0.5\% of f
 Attempts at ten and twelve databases filled the client's 94-GB memory-backed storage
 (the twelve-database attempt, on an earlier transport build, also exhausted the worker
 host's memory), so eight is the largest count we verified.
+
+\paragraph{How many databases fill a GPU?}
+When the GPU is the only resource the databases share, their GPU utilization adds up.
+Let $u_1$ be the utilization that one database induces alone. Then $N$ databases use
+\begin{equation}
+  U(N) \;\approx\; \min\left(1,\; N\,u_1\right), \qquad N^{*} \;\approx\; 1/u_1,
+  \label{eq:capacity}
+\end{equation}
+where $N^{*}$ is the number of databases that saturates the GPU. Equivalently,
+$u_1 = W_1 b / C$, where $W_1$ is one database's write rate, $b$ its compaction input
+per write, and $C$ the GPU's compaction capacity. From $u_1 = 19\%$,
+Equation~\eqref{eq:capacity} predicts 76\% utilization at four databases (measured 72\%)
+and saturation at 5.3 databases (Figure~\ref{fig:teaser}c). Measured utilization
+reached 96\% at six, and drain time grew from 3.5 to 10.9\,s between six and eight.
+Across the curve, compaction input per unit of utilization stayed at 4.1--4.4\,GiB/s,
+so $C$ is nearly constant. An operator can therefore size a pool from one measurement
+of one database. The rule fails where it should: on one host, six databases used only
+64\% of the A6000 against the 119\% it predicts, yet each one slowed down, because the
+shared host rather than the GPU limited them (Section~\ref{sec:operating}).
 
 \paragraph{Client CPU.}
 Offload changes where each database's CPU goes. Native RocksDB spent 9.6\,$\mu$s of
@@ -607,7 +625,9 @@ shared worker extends the same hardware to the many small databases of a fleet.
 \label{sec:onedb}
 
 Sharing multiplies a per-database gain, so we first measure that gain with the GPU
-called in process. On the A6000 server, with both designs tuned for each core count by the
+called in process. The shared worker keeps the latency side of this gain: at eight
+databases, its worst p99.9 write latency was 7.6\,ms against native RocksDB's 11.0\,ms
+(Table~\ref{tab:m5}). On the A6000 server, with both designs tuned for each core count by the
 same search (120\,s warm-up, 300\,s window, five runs), offload raised
 throughput 1.56$\times$ on 4 cores (748k against 480k writes/s), 1.51$\times$ on 8, and
 1.79$\times$ on 16 (2.26M against 1.26M), and cut process CPU per write
@@ -658,7 +678,7 @@ competing with compaction for cores.
 
 \begin{figure}[t]
   \centering
-  \includegraphics[width=\columnwidth]{figures/fig1_teaser.pdf}
+  \includegraphics[width=\columnwidth]{figures/paper_placement.pdf}
     \caption{Host CPU time per GiB for a single compaction (128-byte values, RTX
   A6000). Earlier designs are rebuilt in the same RocksDB~11.8 build: GPU sort and
   merge (modeled on gLSM and gParaKV) and a GPU pipeline that leaves compression on the
@@ -687,10 +707,11 @@ returned uncompressed blocks would leave most of the cost on the client.
 
 \begin{figure*}[t]
   \centering
-  \includegraphics[width=0.95\textwidth]{figures/fig34_rdma_direct_breakdown.pdf}
-  \caption{Single full compaction over 100-Gb/s RDMA: (a) end-to-end compaction time
-  split into client-host I/O, RDMA transfer, and remote worker time; (b) client-host
-  CPU seconds per GiB of input. Medians of three runs; all outputs checked against
+  \includegraphics[width=\textwidth]{figures/paper_rdma.pdf}
+  \caption{Single full compaction from the client host: native RocksDB locally, a
+  10-core remote CPU worker running our reference merge, and the shared GPU worker, both
+  over 100-Gb/s RDMA. (a) Compaction time split into client file I/O, RDMA transfer, and
+  remote work; (b) client CPU seconds per GiB of input. Medians of three runs; all outputs checked against
   native RocksDB.}
   \label{fig:rdma_breakdown}
 \end{figure*}
@@ -718,12 +739,12 @@ CPU as well, total CPU per write still fell 1.78$\times$.
 
 \begin{figure}[t]
   \centering
-  \includegraphics[width=\columnwidth]{figures/fig47_service_capacity.pdf}
+  \includegraphics[width=\columnwidth]{figures/paper_engines.pdf}
   \caption{Worker throughput against the number of GPU engines on the 48-GiB RTX
   A6000, replaying 138 recorded compaction requests with 16 concurrent clients
   (medians of three runs). Four engines reach 97\% of peak throughput with no
-  out-of-memory requeues; eight engines exhaust device memory and trigger 14
-  requeues.}
+    out-of-memory requeues; eight engines reach the 48-GiB device limit (dotted line,
+  right axis) and trigger 14 requeues.}
   \label{fig:engines}
 \end{figure}
 
@@ -741,8 +762,9 @@ $K$ within 95\% of peak, gives $K=4$, which we use on both GPUs.
 
 \begin{figure*}[t]
   \centering
-  \includegraphics[width=0.95\textwidth]{figures/fig46_burst.pdf}
-  \caption{A heavy database starts at 60\,s and writes without a rate limit for
+  \includegraphics[width=\textwidth]{figures/paper_burst.pdf}
+  \caption{Shared worker with one engine. A heavy database starts at 60\,s and writes
+  without a rate limit for
   90\,s beside three light databases paced at 363{,}000 writes/s, on the A6000 server
   (medians of three blocks). The light databases keep their rate under both FIFO and
   fair scheduling; their pending compaction rises during the burst and falls
@@ -787,7 +809,7 @@ throughput for stability; its main use is across hosts, which MPS does not suppo
 
 \begin{figure*}[t]
   \centering
-  \includegraphics[width=0.95\textwidth]{figures/fig32_workload_gains.pdf}
+  \includegraphics[width=\textwidth]{figures/paper_workloads.pdf}
   \caption{Direct GPU offload throughput relative to tuned native RocksDB for
   production-modeled workloads, YCSB mixes, and CPU-contended hosts on the RTX A6000
   server (medians of three runs). Gains are largest for write-heavy workloads and
