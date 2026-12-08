@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# End-to-end remote compaction test: starts lsm_compaction_server (cpu_merge backend) on a
-# free port and runs lsm_compaction_bench through it, directly and through a relay server
+# End-to-end remote compaction test: starts lsm_compaction_server (BACKEND, default cpu_merge) on
+# a free port and runs lsm_compaction_bench through it, directly and through a relay server
 # (--backend remote_merge). Every run must match native RocksDB (run first in the same
 # process) exactly and must not fall back to local compaction.
 #
 # Usage: remote_compaction_test.sh SERVER BENCH [ENDPOINT_PREFIX] [BACKEND]
 #   ENDPOINT_PREFIX defaults to tcp://127.0.0.1 (use rdma://<RoCE address> on RDMA hosts, or
 #   unix:// for the shared-memory transport, with sockets in a temporary directory).
+#   BACKEND is the server's backend: cpu_merge (default), rocksdb_merge or cuda_merge.
 set -euo pipefail
 server=${1:?server binary}
 bench=${2:?bench binary}
@@ -138,7 +139,7 @@ tcp://*)
     eval "$1_endpoint=\$(awk '/^listening /{print \$2; exit}' \"\$work/$1.out\")"
   }
   start_server drain_a --drain-seconds 20
-  # B also bounds its CPU merges with the scheduler (--engines with cpu_merge).
+  # B also bounds its merges with the scheduler (--engines).
   start_server drain_b --engines 2 --scheduler fair
   a_endpoint=$drain_a_endpoint
   b_endpoint=$drain_b_endpoint

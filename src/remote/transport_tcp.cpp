@@ -162,7 +162,10 @@ namespace lsm_lab::detail
                     if (!read_all(fd_, reinterpret_cast<char *>(&answer), sizeof(answer)))
                         throw std::runtime_error("tcp: server closed the connection");
                     auto buffer = allocate(answer);
-                    read_all(fd_, buffer.get(), answer);
+                    // A reply cut after its length (e.g. by a server stopping after a drain) is a lost
+                    // connection, not an empty reply.
+                    if (!read_all(fd_, buffer.get(), answer) && answer != 0)
+                        throw std::runtime_error("tcp: server closed the connection mid-reply");
                     *reply = std::shared_ptr<const char>(buffer.release(), [](const char *p) {
                         std::free(const_cast<char *>(p));
                     });
@@ -268,7 +271,8 @@ namespace lsm_lab::detail
                         if (!read_all(connection, reinterpret_cast<char *>(&length), sizeof(length)))
                             break;
                         char *data = ensure(request, capacity, length);
-                        read_all(connection, data, length);
+                        if (!read_all(connection, data, length) && length != 0)
+                            break;
                         const std::uint64_t answer = handler_(data, length, sink);
                         write_all(connection, reinterpret_cast<const char *>(&answer), sizeof(answer));
                         write_all(connection, sink.data(), answer);

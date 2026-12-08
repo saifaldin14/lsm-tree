@@ -134,4 +134,12 @@ namespace lsm_lab
     // oracle for accelerator implementations.
     rocksdb::Status execute_cpu_merge(const rocksdb::CompactionMergeRequest &request,
                                       std::unique_ptr<rocksdb::CompactionMergedInput> *output, MergeRunStats *stats);
+
+    // Same request and reply as execute_cpu_merge, computed on the calling thread with RocksDB's
+    // own compaction code: block reader and decompression, CompactionMergingIterator,
+    // CompactionIterator, BlockBuilder with FlushBlockBySizePolicy, and the built-in compressor
+    // (src/gpu/merge_rocksdb.cpp). Backend rocksdb_merge.
+    rocksdb::Status execute_rocksdb_merge(const rocksdb::CompactionMergeRequest &request,
+                                          std::unique_ptr<rocksdb::CompactionMergedInput> *output,
+                                          MergeRunStats *stats);
 }
