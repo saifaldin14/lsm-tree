@@ -1213,6 +1213,15 @@ Hypotheses (medians over blocks):
   operations/s is at least 1.2× RocksDB's at 8 and at 16 cores.
 - **Y-E1c (scans):** E's p99 scan latency is at most 1.10× RocksDB's. (GPU-built blocks use
   RocksDB's block size and restart interval, so scans should cost the same.)
+- **Outcome (written 2026-12-08, after the runs; data `data/campaigns/ycsb-full.jsonl`, copied
+  from zyra `/tmp/sa29ali/campaigns/ycsb-full`, md5 77a5e2b07854fec4b9c3976c17501803).** All 162
+  runs exited normally and verified every key. Ratios are paired within blocks, medians of 3
+  blocks, ingest-and-compact operations/s (the primary metric).
+  - **Y-E1a: supported.** B, C, D and E: 0.99–1.36×; p99 read latency 0.94–1.05×.
+  - **Y-E1b: supported.** A uniform 1.63× (8 cores) and 1.62× (16); F uniform 1.51× and 1.45×.
+  - **Y-E1c: supported.** E's p99 scan latency 0.96–1.00×.
+  - Not hypothesized: A and F with Zipfian keys gain 1.34–1.47×; D gains 1.14–1.36×, rising with
+    cores; C and E stay within 1.00 ± 0.08; F's p99 read latency falls to 0.76–0.84×.
 
 ### Lab machines for E2 to E5 (checked 2026-11-26, before any of these runs)
 
@@ -1744,6 +1753,18 @@ first, then E10; they never overlap.
   is never dropped (no root).
 - **Archive:** results are copied to `results/data/multiplex/e10` and `results/data/multiplex/e11`
   as soon as each campaign ends, with the run log.
+
+## Run plan for E4 (recorded 2026-12-08, before any E4 trial)
+
+E4 runs after E10 on the same hosts, from a separate tmux session that waits for the E10/E11
+chain to finish. The command is the registered one, with an output directory on malphite:
+`python3 rdma_campaign.py --hosts ~/rdma-private/rdma-hosts-e.json --experiment r10 --out
+/tmp/sa29ali/runs/e4 --instances 4 --engines 4 --duration-seconds 240 --kill-at 60 --outage 60`
+(30 s warm-up by default, 3 blocks, seed 1300 + block, 50 M keys per database on `/dev/shm`).
+Like the registered command, it does not pass M5's RDMA buffer environment
+(`LSM_RDMA_SERVER_BUDGET_MB`, `LSM_RDMA_CACHE_MB`); the r10 driver starts the server with the
+defaults, as in the 2026-11-26 smoke test. Builds: `build/e-rdma` and `build/e-cuda`, as for E10
+and E11. Results and the run log are archived to `results/data/rdma/e4`.
 
 ## Changes after data collection
 
