@@ -160,17 +160,10 @@ namespace lsm_lab
         class CpuTransform final : public BatchTransform
         {
         public:
-            using MergeFunction = rocksdb::Status (*)(const rocksdb::CompactionMergeRequest &,
-                                                      std::unique_ptr<rocksdb::CompactionMergedInput> *,
-                                                      MergeRunStats *);
-
-            // LSM_CPU_MERGE_SLOTS (set by lsm_compaction_server --engines for cpu_merge and
-            // rocksdb_merge): at most that many merges run at once, and LSM_CPU_MERGE_SCHEDULER (fifo,
-            // fair, stall; default fifo) orders the waiting ones, as the GPU engines do. Unset: every
-            // merge runs at once. merge computes one merged input (execute_cpu_merge or
-            // execute_rocksdb_merge).
-            explicit CpuTransform(MergeFunction merge = execute_cpu_merge, std::string name = "cpu_batched")
-                : merge_(merge), name_(std::move(name))
+            // LSM_CPU_MERGE_SLOTS (set by lsm_compaction_server --engines for cpu_merge): at most
+            // that many merges run at once, and LSM_CPU_MERGE_SCHEDULER (fifo, fair, stall; default
+            // fifo) orders the waiting ones, as the GPU engines do. Unset: every merge runs at once.
+            CpuTransform()
             {
                 const char *slots = std::getenv("LSM_CPU_MERGE_SLOTS");
                 const auto parsed = slots == nullptr ? 0 : std::strtoull(slots, nullptr, 10);
@@ -181,7 +174,7 @@ namespace lsm_lab
                                                               static_cast<std::size_t>(parsed));
             }
 
-            std::string name() const override { return name_; }
+            std::string name() const override { return "cpu_batched"; }
 
             nlohmann::json extra_statistics() const override
             {
@@ -203,7 +196,7 @@ namespace lsm_lab
                                           MergeRunStats *stats) override
             {
                 if (!scheduler_)
-                    return merge_(request, output, stats);
+                    return execute_cpu_merge(request, output, stats);
                 MergeJobInfo job;
                 job.tenant = request.tenant.empty() ? "default" : request.tenant;
                 job.input_bytes = merge_serialized_bytes(request);
@@ -212,12 +205,10 @@ namespace lsm_lab
                 job.urgent = merge_job_urgent(request.write_stalled, reads_level0, request.level0_files,
                                               request.level0_slowdown_trigger);
                 const auto grant = scheduler_->acquire(job);
-                return merge_(request, output, stats);
+                return execute_cpu_merge(request, output, stats);
             }
 
         private:
-            MergeFunction merge_;
-            std::string name_;
             std::unique_ptr<MergeScheduler> scheduler_;
         };
 
@@ -567,12 +558,6 @@ namespace lsm_lab
         if (name == "cpu_merge")
         {
             auto transform = make_cpu_transform();
-            transform->enable_merged_input();
-            return transform;
-        }
-        if (name == "rocksdb_merge")
-        {
-            auto transform = std::make_shared<CpuTransform>(execute_rocksdb_merge, "rocksdb_merge");
             transform->enable_merged_input();
             return transform;
         }

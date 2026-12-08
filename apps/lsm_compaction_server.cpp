@@ -9,10 +9,8 @@
 // the server at LSM_REMOTE_ENDPOINT (e.g. from an RDMA network to a GPU host on another one).
 // With --backend cuda_merge, one process serves every client from one set of GPU engines:
 // --engines K jobs run at once (LSM_GPU_MERGE_STREAMS) and --scheduler fifo|fair|stall decides
-// which waiting job runs next (LSM_GPU_SCHEDULER). --backend rocksdb_merge runs each merge with
-// RocksDB's own compaction code (block reader, CompactionIterator, BlockBuilder, compressor) on one
-// thread; cpu_merge is the reference merge. With either CPU backend, --engines K bounds the
-// merges running at once (LSM_CPU_MERGE_SLOTS; unbounded without it) and --scheduler
+// which waiting job runs next (LSM_GPU_SCHEDULER). With --backend cpu_merge, --engines K bounds the
+// merges running at once on the CPU (LSM_CPU_MERGE_SLOTS; unbounded without it) and --scheduler
 // orders the waiting ones (LSM_CPU_MERGE_SCHEDULER). unix://<path> serves clients on the same
 // machine through shared memory. --drain-seconds S (default 0): on SIGTERM, new merge requests are
 // refused with Busy (clients retry them on another connection) while running merges finish, for at
@@ -60,10 +58,8 @@ int main(int argc, char **argv)
             else
                 throw std::invalid_argument("unknown argument: " + name);
         }
-        if (backend != "cpu_merge" && backend != "rocksdb_merge" && backend != "cuda_merge" &&
-            backend != "remote_merge")
-            throw std::invalid_argument("--backend must be cpu_merge, rocksdb_merge, cuda_merge or remote_merge");
-        const bool cpu_backend = backend == "cpu_merge" || backend == "rocksdb_merge";
+        if (backend != "cpu_merge" && backend != "cuda_merge" && backend != "remote_merge")
+            throw std::invalid_argument("--backend must be cpu_merge, cuda_merge or remote_merge");
         // Signals are taken by one thread (sigwait), never inside a handler.
         sigset_t signals;
         sigemptyset(&signals);
@@ -71,9 +67,9 @@ int main(int argc, char **argv)
         sigaddset(&signals, SIGTERM);
         pthread_sigmask(SIG_BLOCK, &signals, nullptr);
         if (!scheduler.empty())
-            setenv(cpu_backend ? "LSM_CPU_MERGE_SCHEDULER" : "LSM_GPU_SCHEDULER", scheduler.c_str(), 1);
+            setenv(backend == "cpu_merge" ? "LSM_CPU_MERGE_SCHEDULER" : "LSM_GPU_SCHEDULER", scheduler.c_str(), 1);
         if (!engines.empty())
-            setenv(cpu_backend ? "LSM_CPU_MERGE_SLOTS" : "LSM_GPU_MERGE_STREAMS", engines.c_str(), 1);
+            setenv(backend == "cpu_merge" ? "LSM_CPU_MERGE_SLOTS" : "LSM_GPU_MERGE_STREAMS", engines.c_str(), 1);
         auto transform = lsm_lab::make_transform(backend);
         auto endpoint = lsm_lab::parse_endpoint(listen);
         lsm_lab::Drain drain;
