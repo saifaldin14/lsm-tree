@@ -41,7 +41,9 @@ ownership and recovery, and falls back to CPU compaction if the worker fails.
 With eight four-core in-memory databases sharing one GPU over 100-Gb/s RDMA, GPU
 utilization reached 98\%. Each database averaged 1.99$\times$ native RocksDB's write
 throughput, counted through compaction drain, with 2.5$\times$ less client CPU per
-write, at a modeled hardware cost per write 9.5\% above native RocksDB's. The gains hold
+write, at a modeled hardware cost per write 9.5\% above native RocksDB's. At the same
+offered load, 90\% of native RocksDB's rate, the slowest shared database's p99.9 write
+latency was 48\,ms, against 1.34\,s for native RocksDB. The gains hold
 for write-heavy databases limited by compaction CPU. Read-only and scan workloads
 stay within 8\% of native RocksDB, and over TCP the network limits throughput.
 \end{abstract}
@@ -160,12 +162,14 @@ throughput of native RocksDB on the same cores, counted through compaction drain
 CPU. The modeled hardware cost per write was 9.5\% above native RocksDB's: each
 database wrote twice as fast for slightly more per write.
 
-Offload also lowers write latency. In the shared runs, the slowest database's p99.9
-write latency was 7.6\,ms against native RocksDB's 11.0\,ms, although each database
-wrote twice as fast. At the same offered load, 92\% of native RocksDB's peak, direct
-offload inside one eight-core database cut p99.9 write latency 9.6$\times$. On an NVMe
-drive, where both designs reach the same peak throughput, it held p99 write latency at
-17\,ms at a load where native RocksDB reached 503\,ms.
+Sharing also keeps write latency low under load. When we offered each of the eight
+databases the same write rate in both designs, 90\% of native RocksDB's rate, the
+slowest shared database's p99.9 write latency was 48\,ms against native RocksDB's
+1.34\,s, 28$\times$ lower, at 1.9$\times$ less client CPU per write. At a light load,
+half of native's rate, native RocksDB's p99.9 was lower (7.3 vs.\ 11.5\,ms). On an NVMe
+drive, where both designs reach the same peak throughput, direct offload inside one
+database held p99 write latency at 17\,ms at a load where native RocksDB reached
+503\,ms.
 
 The design has costs. With direct offload on the A6000 server, it used
 1.03--1.20$\times$ native RocksDB's energy per write, its faster compaction raised write amplification on NVMe,
@@ -183,7 +187,8 @@ worker over RDMA; over TCP, the network limits throughput instead
         CPU fallback, while RocksDB keeps its files (Section~\ref{sec:design}).
   \item A capacity and cost study over RDMA in which up to eight databases share one
         GPU, raising its utilization from 19\% to 98\% and lowering modeled cost per
-        write 4.1$\times$ to 9.5\% above native RocksDB, with a sizing rule that
+        write 4.1$\times$ to 9.5\% above native RocksDB, with tail latency at a fixed
+        load and a sizing rule that
         predicts the saturation point from one database (Section~\ref{sec:pays}).
   \item Measurements of where the gains come from and where they stop: tail latency at
         a fixed load, full offload against rebuilt earlier designs, engine sizing,
@@ -258,7 +263,7 @@ the measurement that shows it.
     \midrule
     R1 & RocksDB writes and installs every SST (\S\ref{sec:ssts}) & Outputs match native RocksDB; every key verified (\S\ref{sec:ssts}) \\
     R2 & Retry, CPU fallback, drain (\S\ref{sec:worker}) & Fault-injection tests (\S\ref{sec:ssts}) \\
-    R3 & Memory admission, fair queuing (\S\ref{sec:worker}) & No out-of-memory requeues at $K{=}4$ (\S\ref{sec:sizing}); bursts (\S\ref{sec:operating}) \\
+    R3 & Memory admission, fair queuing (\S\ref{sec:worker}) & No out-of-memory requeues at $K{=}4$; slowest of 8 at 0.95 of fastest; bursts (\S\ref{sec:pays}, \S\ref{sec:operating}) \\
     R4 & GPU compression and checksums (\S\ref{sec:pipeline}) & 2.6--6.5$\times$ less host CPU than partial offload (\S\ref{sec:placement}) \\
     R5 & One-sided RDMA push (\S\ref{sec:transports}) & 0.013 vs.\ 0.97 CPU-s/GiB over TCP (Table~\ref{tab:transports}) \\
     \bottomrule
@@ -646,10 +651,47 @@ not help once the GPU is busy. An earlier campaign on the same hosts gave a matc
 \paragraph{Fairness and limits.}
 Sharing stayed even across databases. No request fell back to the CPU, the slowest
 database wrote 0.95 as fast as the fastest during the window, and the slowest
-database's p99.9 write latency was 7.6\,ms against native RocksDB's 11.0\,ms.
+database's p99.9 write latency was 7.6\,ms against native RocksDB's 11.0\,ms, although
+each shared database wrote twice as fast.
 Attempts at ten and twelve databases filled the database host's 94-GB memory-backed
 storage (the twelve-database attempt, on an earlier transport build, also exhausted the
 worker host's memory), so eight is the largest count we verified.
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \caption{Eight four-core databases at a fixed offered write rate per database, native
+  RocksDB vs.\ the shared worker over RDMA (same hosts as Table~\ref{tab:m5}; 60\,s
+  warm-up, 180\,s window; latency counts from each write's scheduled time). Latency is
+  the slowest database's; medians of three blocks. Every database met its rate and
+  verified every key; no request fell back to the CPU.}
+  \label{tab:e11}
+  \begin{tabular}{@{}rrrrr@{}}
+    \toprule
+    Rate/db & Share of & p99 (ms) & p99.9 (ms) & CPU/write ($\mu$s) \\
+            & native  & native / shared & native / shared & native / shared \\
+    \midrule
+    200k & 50\% & 4.5 / 2.8 & 7.3 / 11.5 & 11.3 / 6.3 \\
+    280k & 70\% & 122 / 4.7 & 302 / 28.3 & 10.8 / 5.8 \\
+    360k & 90\% & 1{,}074 / 11.5 & 1{,}342 / 48.2 & 10.0 / 5.3 \\
+    560k & 139\% & --- / 56.6 & --- / 92.3 & --- / 4.5 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Latency at a fixed load.}
+Operators run databases below peak, so we also offered every database the same write
+rate in both designs: 50\%, 70\%, and 90\% of native RocksDB's eight-database window
+rate (402k writes/s), and 560k writes/s, above native's peak, for the shared worker
+alone (Table~\ref{tab:e11}). Native RocksDB's tail grows sharply with load because
+compaction competes with writes for the database's four cores; at 90\%, its slowest
+database's p99.9 was 1.34\,s and its writers fell up to 536\,ms behind schedule. The
+shared worker kept p99.9 at 48\,ms at the same load, 28$\times$ lower, and used
+1.8--1.9$\times$ less client CPU per write at every rate. At half of native's rate,
+native's p99.9 was lower (7.3 vs.\ 11.5\,ms), although the shared worker's p99 was
+lower. At 560k writes/s the shared worker met the offered rate, but its p99.9 rose to
+92\,ms, above the 50\,ms we had registered as the target.
 
 \paragraph{Sizing a pool.}
 When the GPU is the only resource the databases share, their GPU utilization adds up.
@@ -747,8 +789,8 @@ under 0.01\%. On 16 cores, p99.9 write latency was 8.9\,ms vs.\ 210\,ms.
 \end{table}
 
 \paragraph{Tail latency at a fixed load.}
-Operators run databases below peak and care about latency at that load.
-Table~\ref{tab:latency} offers both designs the same write rate. At half of native
+Direct offload shows the same pattern inside one eight-core database
+(Table~\ref{tab:latency}). At half of native
 RocksDB's peak, offload already lowered p99.9 1.8$\times$. The gap widens with load, as
 native compaction competes with writes for the same cores: at 92\% of peak, offload cut p99.9 write latency
 9.6$\times$, from 252 to 26\,ms, while using 2.2$\times$ less CPU per write.
