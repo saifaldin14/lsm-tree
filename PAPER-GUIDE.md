@@ -7,8 +7,8 @@ results are in [results/FULL-RESULTS.md](results/FULL-RESULTS.md).
 
 Build the paper: `cd publish_paper && tectonic main.tex`.
 
-Contents: 1 How papers like ours are written · 2 What is new in ours · 3 The story ·
-4 Experiment plan · 5 Critique log
+Contents: 1 How papers like ours are written · 2 What is new in ours · 3 Direction, story
+and style · 4 Experiment plan · 5 Critique log
 
 ---
 
@@ -107,40 +107,98 @@ The reviewer question each delta must answer:
 
 ---
 
-## 3. The story
+## 3. Direction, story and style
 
-Told to someone who knows what a database is, but not LSM-trees.
+### 3.1 Direction
 
-> A key-value store like RocksDB takes writes fast by putting them in memory and dumping them
-> to disk as small sorted files. To keep reads fast it must keep merging those files into
-> bigger ones in the background. That merging is called compaction, and in a write-heavy
-> database it uses more CPU than accepting the writes themselves.
->
-> People have tried moving compaction to GPUs and FPGAs for six years. Each paper reports a
-> speedup on its own store and hardware, so nobody can tell which idea matters. We rebuilt
-> them all inside the same RocksDB and measured them on the same machine. The surprise: they
-> all leave one step on the CPU, compressing each block before it is written, and that one
-> step is half to two-thirds of the CPU they were meant to remove.
->
-> So we move the whole compaction to the GPU, compression included, and let RocksDB keep
-> every decision about the shape of the tree. Every compaction is checked against unmodified
-> RocksDB. One GPU now does the work of 15–18 CPU cores, and a database whose bottleneck is
-> compaction takes 1.5–1.8× more writes using half the CPU per write.
->
-> But one database uses only a fifth of a GPU, and a GPU that sits mostly idle costs more than
-> the cores it replaces. So we turn the GPU into a shared compaction service that many
-> databases reach over shared memory or the network. Eight databases on another machine
-> share one GPU, each still gets about twice RocksDB's writes, and the GPU is 98% busy. Only
-> when it is shared like this does the GPU become the cheaper way to compact.
->
-> It does not help when the drive is the bottleneck (then you only save CPU), it helps little
-> for read-heavy work, and the service does not yet keep a noisy database from slowing a
-> quiet one.
+- **Venue:** PVLDB, research track. **Title:** kept, "One GPU, Many LSM Trees: Multiplexing
+  Compaction Across RocksDB Databases".
+- **Reader:** an engineer who runs RocksDB fleets and has to decide whether to deploy this.
+  Every section answers a question that reader would ask.
+- **Takeaway:** the system can be deployed in production and is worth adopting at scale,
+  because it solves a real business problem. In the paper: *a stateless GPU compaction
+  service, shared by many RocksDB databases over RDMA, doubles the write throughput of
+  compaction-bound databases at close to the cost of CPU-only RocksDB, without changing
+  RocksDB's files or recovery.* (Archived support: 1.99× average drain-inclusive writes,
+  cost within 5%, 2.5× less client CPU per write at N = 8, no CPU fallbacks; M5.)
+- **Story:** the system and the economics together. The system is the contribution; sharing
+  is what makes it pay. Throughput leads; cost is the strong second.
+- **Deployment scenario:** a GPU compaction pool per rack, shared over RDMA by many database
+  hosts.
+- **Production readiness** is argued two ways: (1) engineering: stateless worker, retry and
+  CPU fallback, corruption stops the compaction, unmodified RocksDB file format, every run
+  checked against native RocksDB; (2) a scoped claim: it pays for write-heavy databases whose
+  clients are limited by compaction CPU and that reach the pool over RDMA. The boundary is
+  stated once, in one sentence, in the introduction.
+- **Negative results:** minimal. They appear as the scope of the claim, a short evaluation
+  subsection and the limitations, not as a contribution.
+- **Business problem:** to be grounded in published, citable evidence (compaction's share of
+  fleet CPU, write stalls, cores provisioned for bursts). Only published sources; every claim
+  checked before use.
 
-This sets the order of the paper and its figures:
-1. CPU per write, split by job (the problem) → 2. earlier designs rebuilt, codec left over
-(the insight) → 3. design → 4. one compaction → 5. whole database, reads and real
-workloads → 6. one GPU, many databases → 7. cost → 8. limits.
+### 3.2 Structure
+
+1. **Introduction**, with Figure 1 on page one. Figure 1 has two panels: the rack pool (many
+   database hosts, one GPU worker, RDMA) and per-database throughput and GPU utilization as
+   databases are added, with the native RocksDB line. Key ratios are written on the plot.
+2. **Background and motivation**: one paragraph on compaction and subcompactions; the business
+   cost of compaction CPU; one measurement: a dedicated GPU is 19% busy and costs 5.4× per
+   write.
+3. **Requirements and design**: requirements an operator needs (R1 compatible, R2 safe under
+   failure, R3 bounded memory and fair sharing, R4 full pipeline including compression, R5
+   cost), then the design that meets each. A ✓ table compares earlier systems on the same
+   requirements.
+4. **Setup and cost model.**
+5. **Evaluation**, as four sections in the order a deployer asks: *Does sharing pay?*
+   (capacity, client CPU, cost), *Why it works* (stage placement, RDMA, engine sizing),
+   *Operating a shared worker* (bursts, NUMA placement, same-host MPS, as text), and
+   *Where it pays* (workloads, durable storage, transport).
+6. **Related work**, 7. **Limitations**, 8. **Conclusion**.
+
+**Running example:** kept, inside the design section only: one L0-to-L1 subcompaction from one
+of eight databases, followed from RocksDB to the GPU and back. It makes the offload boundary
+concrete for a deployer and costs a few lines. The evaluation refers to it only where it
+explains a number.
+
+### 3.3 Style
+
+Drawn from the VLDB best papers of 2025 and 2026 (Diva; AnyBlox; Garnet; *How to Write to
+SSDs*; *Scalable GPU Acceleration of Scalar Functions*) and from the two papers Saif named for
+their clarity: Brown et al., "Pragmatic primitives for non-blocking data structures" (PODC
+2013), and Harris, "A Pragmatic Implementation of Non-blocking Linked-Lists" (DISC 2001; the
+ACM link points to it, not yet confirmed).
+
+| Measure (whole PDF text) | Award papers | Our paper | Target |
+|---|---|---|---|
+| Words per sentence | 15–19 | 18.9 | 16–19 |
+| Numerals per 100 words | 7–9 (storage papers up to 11) | 10.5 | 7–9 |
+
+Most of our numerals sit in Table 5 and the references; prose alone has about 5 per 100
+words.
+
+- **Abstract states the thesis first.** *How to Write to SSDs* opens: "This paper demonstrates
+  that adopting out-of-place writes is essential …". Then what was built, then results as
+  ranges, then scope.
+- **Figure 1 carries the argument.** The page-one figures of *How to Write to SSDs* and the
+  GPU scalar-function paper show the problem or the result at a glance, labelled with the
+  ratio ("7.8× reduction", "≈2× faster").
+- **One key number per paragraph.** The rest goes in tables and figures.
+- **Turn a measurement into an operator's consequence once per major result.** *How to Write
+  to SSDs*: at 400 MB/s the SSD "would reach its endurance limit in about 1.5 months". Garnet
+  ties its results to lower end-to-end costs for real applications.
+- **Bold run-in paragraph heads** in the introduction and evaluation, as in Diva ("Range
+  Filtering Goals.") and *How to Write to SSDs* ("Culprit 1: DBMSs themselves write more.").
+- **Requirements as labelled goals with a ✓ table**, as Diva's G1–G6 and Garnet's
+  "Requirements for Modern Cache-Stores".
+- **Define each term once and never vary it** (Brown et al., Harris): subcompaction, engine,
+  shared worker, drain-inclusive throughput, native RocksDB, light and heavy database.
+- **Tone:** confident and plain, active voice, "we". No takeaway boxes or numbered findings.
+- **Banned patterns:** rhetorical questions; slogans and metaphors ("fixes the math", "walls",
+  "earns its keep"); "not only … but also"; stacked adjectives; "novel", "crucial", "pivotal",
+  "robust", "seamless", "significant" without a number; chains of "Moreover"/"Furthermore";
+  sentences that restate the previous one; announcing how many findings follow.
+- **Evidence rule:** every number from `results/data`; every claim about another paper checked
+  against its text.
 
 ---
 
