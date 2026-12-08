@@ -35,8 +35,9 @@ With eight four-core in-memory databases sharing one GPU over 100-Gb/s RDMA, GPU
 utilization reaches 98\%. Each database averages 1.99$\times$ the write throughput of
 native RocksDB, counted through compaction drain, while using 2.5$\times$ less client
 CPU per write, and the modeled hardware cost comes within 5\% of native RocksDB. The
-gains hold for write-heavy databases limited by compaction CPU; they shrink when TCP
-transport or SSD bandwidth limits throughput.
+gains hold for write-heavy databases limited by compaction CPU. When SSD bandwidth caps
+peak throughput, offload still keeps write latency far lower at the same load; over TCP,
+the network limits throughput instead.
 \end{abstract}
 
 \begin{teaserfigure}
@@ -103,7 +104,8 @@ and a fast GPU finishes each burst quickly. A single four-core database kept a
 remote RTX PRO 6000 Blackwell busy only 19\% of the time. With the GPU idle the rest
 of the time, the modeled hardware cost per write was 5.4$\times$ that of native
 RocksDB, even though offload nearly doubled the database's write throughput. A
-dedicated GPU per database does not pay for itself.
+dedicated GPU pays only for a database that needs more throughput than CPU cores can
+deliver; for the common small database, it does not pay for itself.
 
 We therefore treat the GPU as a shared resource of the rack. Many RocksDB databases,
 on many hosts, send their compaction work to one GPU worker over RDMA
@@ -129,9 +131,12 @@ throughput of native RocksDB on the same cores, counted through compaction drain
 1.94$\times$. Client CPU per write fell 2.5$\times$, no compaction fell back to the
 CPU, and the modeled hardware cost came within 5\% of native RocksDB.
 
-These gains apply to write-heavy databases whose clients are limited by compaction
-CPU and that reach the worker over RDMA. When TCP transport or SSD bandwidth limits
-throughput, the gains shrink (Section~\ref{sec:where}).
+Offload also makes write latency predictable. At 92\% of native RocksDB's peak
+load, p99.9 write latency fell 9.6$\times$. On an NVMe drive, where both designs reach
+the same peak throughput, offload held p99 write latency at 17\,ms at a load where
+native RocksDB reached 503\,ms. These gains apply to write-heavy databases whose
+clients are limited by compaction CPU and that reach the worker over RDMA; over TCP,
+the network limits throughput instead (Section~\ref{sec:where}).
 
 \Needspace{4\baselineskip}
 \paragraph{Contributions.}
@@ -144,9 +149,10 @@ throughput, the gains shrink (Section~\ref{sec:where}).
         GPU, raising its utilization from 19\% to 98\% and lowering modeled cost per
         write 4.4$\times$ to within 5\% of native RocksDB
         (Section~\ref{sec:pays}).
-  \item Measurements of why the design works and where it applies: stage placement,
-        engine sizing, operation under bursts, and the effect of workload, storage,
-        and transport (Sections~\ref{sec:why}--\ref{sec:where}).
+    \item Measurements of why the design works and where it applies: per-database
+        throughput and tail latency, stage placement against rebuilt earlier designs,
+        engine sizing, operation under bursts, and the effect of workload, storage, and
+        transport (Sections~\ref{sec:why}--\ref{sec:where}).
 \end{itemize}
 
 \section{Background and Motivation}
@@ -168,13 +174,16 @@ busy cores (65\%). The client threads that accept writes received 0.8 cores. Mov
 compaction to a GPU frees those cores: with our shared worker, the same client
 threads received 1.9 cores.
 
-\paragraph{Why one GPU per database does not pay.}
+\paragraph{When a GPU pays.}
 A GPU finishes each subcompaction quickly, so a database's compaction work occupies
 it only briefly. With one database, the shared worker's engines were busy
 8\% of the time and the GPU 19\%. Priced per GiB/s of compaction input, a dedicated
 GPU (an RTX A6000 priced as an AWS L40S) costs 1.39$\times$ as much as linearly scaled
-CPU cores (Section~\ref{sec:pays}). The GPU becomes the cheaper option only when it is
-kept busy, which requires work from many databases.
+CPU cores. A dedicated GPU therefore pays only when a database needs more throughput
+than adding CPU cores can buy (Section~\ref{sec:pays}). In fleets that run thousands
+of databases on hundreds of servers~\cite{caaslsm2024}, each database gets a fraction
+of a server; for such databases, the GPU becomes the cheaper option only when work from
+many databases keeps it busy.
 
 \section{Requirements and Design}
 \label{sec:design}
@@ -582,28 +591,97 @@ databases (4.30\,GiB/s, charging all four worker cores) costs \$0.782/hr, 17\% l
 than CPU cores at \$0.945/hr (0.094\,GiB/s per core, scaled linearly). A dedicated RTX
 A6000 priced as an L40S costs \$1.314/hr per GiB/s (1.42\,GiB/s with two host cores).
 
+\paragraph{When a dedicated GPU pays.}
+A large database is the exception. On the A6000 server, a 16-core database with its
+own GPU reached 2.26M writes/s at a modeled \$0.382 per billion writes. Native
+RocksDB's highest measured rate was 1.60M writes/s, on 32 cores at \$0.496. The GPU
+design delivered 1.41$\times$ the writes at 23\% lower cost per write, and stays cheaper
+up to a GPU price of \$2.61/hr. At equal cores, native RocksDB remains cheaper (\$0.314
+on 16 cores). A dedicated GPU thus suits a database that has outgrown CPU scaling; the
+shared worker extends the same hardware to the many small databases of a fleet.
+
 \section{Why It Works}
 \label{sec:why}
 
-\subsection{Compression Belongs on the GPU}
+\subsection{What Offload Gives One Database}
+\label{sec:onedb}
+
+Sharing multiplies a per-database gain, so we first measure that gain with the GPU
+called in process. On the A6000 server, with both designs tuned for each core count by the
+same search (120\,s warm-up, 300\,s window, five runs), offload raised
+throughput 1.56$\times$ on 4 cores (748k against 480k writes/s), 1.51$\times$ on 8, and
+1.79$\times$ on 16 (2.26M against 1.26M), and cut process CPU per write
+1.9--2.0$\times$. Native RocksDB throttled writes up to 5.8\% of the time; with offload,
+under 0.01\%. On 16 cores, p99.9 write latency was 8.9\,ms against 210\,ms.
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2.6pt}
+  \caption{Write latency at fixed offered loads, eight-core database, direct offload.
+  Load is given as a share of native RocksDB's measured peak (837k writes/s in
+  memory, 822k on NVMe). In memory: A6000 server, five runs. NVMe: Blackwell host,
+  buffered I/O, two runs. 60\,s warm-up, 180\,s window; latency counts from each
+  write's scheduled time. Medians; native / offload.}
+  \label{tab:latency}
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    Storage & Load & Share & p99 (ms) & p99.9 (ms) & CPU/write ($\mu$s) \\
+    \midrule
+    Memory & 430k & 51\% & 2.5 / 1.8 & 5.5 / 3.1 & 13.4 / 4.7 \\
+    Memory & 600k & 72\% & 14.2 / 2.6 & 41.9 / 11.0 & 12.0 / 4.6 \\
+    Memory & 770k & 92\% & 142.6 / 13.1 & 251.7 / 26.2 & 10.1 / 4.5 \\
+    \midrule
+    NVMe & 400k & 49\% & 5.5 / 3.1 & 8.9 / 8.1 & 12.6 / 7.5 \\
+    NVMe & 630k & 77\% & 503 / 17.3 & 638 / 336 & 9.7 / 6.0 \\
+    NVMe & 800k & 97\% & 5{,}704 / 1{,}040 & 6{,}174 / 1{,}275 & 8.3 / 5.0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Tail latency at a fixed load.}
+Operators run databases below peak and care about latency at that load.
+Table~\ref{tab:latency} offers both designs the same write rate. At half of native
+RocksDB's peak, offload already lowered p99.9 1.8$\times$. The gap widens with load, as
+native compaction competes with writes for the same cores: at 92\% of peak, offload cut p99.9 write latency
+9.6$\times$, from 252 to 26\,ms, while using 2.2$\times$ less CPU per write.
+
+\paragraph{Reads.}
+Offload must not slow reads. On YCSB with four cores (three runs, throughput counted
+through compaction drain), read-heavy workload~B stayed within 5\% of native RocksDB
+with equal p99 read latency. Under read-modify-write (workload~F), p99 read latency
+halved (0.147 to 0.074\,ms with uniform keys), consistent with reads no longer
+competing with compaction for cores.
+
+\subsection{Full Offload Against Earlier Designs}
 \label{sec:placement}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\columnwidth]{figures/fig1_teaser.pdf}
-  \caption{Host CPU time per GiB for a single compaction (128-byte values, RTX
-  A6000) for each stage placement, implemented in the same RocksDB~11.8 build. Bold
-  ratios compare leaving compression on the CPU with full GPU offload. Medians of
-  three trials, each checked against native RocksDB.}
+    \caption{Host CPU time per GiB for a single compaction (128-byte values, RTX
+  A6000). Earlier designs are rebuilt in the same RocksDB~11.8 build: GPU sort and
+  merge (modeled on gLSM and gParaKV) and a GPU pipeline that leaves compression on the
+  CPU (modeled on LUDA, MSST'24, and the FPGA design of Zhang et al.). Bold ratios compare that
+  pipeline with full offload. Medians of three trials, each checked against native
+  RocksDB.}
   \label{fig:placement}
 \end{figure}
 
-R4 requires the GPU to compress output blocks, and Figure~\ref{fig:placement} shows
-why. Without compression, full GPU offload and offload with CPU compression use nearly
-the same host CPU (1.80 and 1.81\,CPU-s/GiB). With compression enabled, leaving the
-codec and block checksums on the host costs 2.6$\times$ as much host CPU per GiB under
-LZ4 and 6.5$\times$ under ZSTD. A remote worker that returned uncompressed blocks would
-leave most of that cost on the client.
+Earlier GPU and FPGA designs run on other engines and hardware, so their published
+numbers cannot be compared with ours. We rebuilt their stage placements inside
+RocksDB~11.8 on the same machine, using our GPU code for their GPU stages and RocksDB's
+own code for their CPU stages, including compression (Figure~\ref{fig:placement}).
+Without compression, full offload and the best earlier placement use nearly the same
+host CPU (1.80 and 1.81\,CPU-s/GiB). With compression enabled, leaving the codec and
+block checksums on the host costs 2.6$\times$ as much host CPU per GiB under LZ4 and
+6.5$\times$ under ZSTD; across value sizes from 32\,B to 1\,KB, the gap is
+2.0--6.5$\times$. In the whole database (four cores, batched writes, three runs, counted
+through compaction drain), full offload wrote 1.30$\times$ as fast as the best earlier
+placement with LZ4 (753k against 577k writes/s, both tuned) and 1.93$\times$ as fast
+with ZSTD (475k against 246k, default settings), with 1.56$\times$ less CPU per write
+under LZ4. This is R4: a remote worker that
+returned uncompressed blocks would leave most of the cost on the client.
 
 \subsection{Remote Compaction Is Fast over RDMA}
 
@@ -628,6 +706,12 @@ used about the same client CPU but took 9.55--17.64\,s, slower than local RocksD
 the A6000 server, one GPU running eight concurrent subcompactions sustained
 1.42\,GiB/s with LZ4 and 0.89\,GiB/s with ZSTD, the throughput of 15 and 18
 single-threaded RocksDB compactions.
+
+The gain carries over to a whole database. One four-core database that sent every
+compaction to the Blackwell worker wrote 1.74$\times$ as fast as native RocksDB (810k
+against 467k writes/s, three runs, no fallbacks) with 2.05$\times$ less client CPU per
+write. Offload does not simply move CPU to another host: counting the worker host's
+CPU as well, total CPU per write still fell 1.78$\times$.
 
 \subsection{Four Engines Are Enough}
 \label{sec:sizing}
@@ -721,7 +805,7 @@ databases. Write-heavy workloads modeled on production deployments gain
 (Ceph/TiKV), time series with deletes, and a 50\%-write variant that we derived from
 Meta's published ZippyDB MixGraph model~\cite{cao2020,rocksdbwiki}. On four cores,
 YCSB~F (read-modify-write)~\cite{cooper2010ycsb,ycsbworkloads} gains 1.67$\times$ with
-uniform keys and 1.30$\times$ with skew. When other processes take 40--80\% of the
+uniform keys and 1.30$\times$ with skew, counted through compaction drain. When other processes take 40--80\% of the
 database's cores, the gain grows to 2.14--2.48$\times$. Read-heavy workloads compact little: the published ZippyDB model
 (85\% reads) gains 1.05--1.10$\times$ and YCSB~B (95\% reads) 1.02--1.05$\times$.
 
@@ -731,7 +815,9 @@ direct-offload control on the Blackwell host (120\,s warm-up, 300\,s window), of
 delivered 1.70$\times$ native throughput in memory but only 1.02$\times$ on buffered
 NVMe. Host CPU per write still fell 41\%, but faster compaction kept level~0 shallower
 (5.6 against 9.4 files) and raised write amplification from 4.0 to 5.5, which kept the
-drive 88\% busy. With four cores on the same drive (two runs per design, 60\,s
+drive 88\% busy. Peak throughput hides the difference that matters to an operator:
+at a fixed 630k writes/s, 77\% of native's peak, offload kept p99 write latency at
+17\,ms against 503\,ms (Table~\ref{tab:latency}). With four cores on the same drive (two runs per design, 60\,s
 warm-up, 180\,s window), the CPU again limited throughput and offload gained
 1.43$\times$. With a synchronous WAL write on every 100-write batch, a four-core SATA
 run with direct I/O gained 1.30$\times$ at half the process CPU, but p99 write latency

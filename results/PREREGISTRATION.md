@@ -1535,6 +1535,134 @@ both blocks. With only two blocks, these are directional observations, not
 statistically conclusive effects. In particular, this fixed-base-size pilot
 does not validate the trigger-plus-level-sizing policy in WA-2.
 
+## Equal-cost RocksDB CPU pool over RDMA, E9 (registered 2026-12-08, before any E9 work)
+
+The paper compares the shared GPU worker over RDMA with local RocksDB on the same client
+cores. A reviewer's first alternative is a pool of remote CPU cores running RocksDB's own
+compaction code, as in CaaS-LSM. E5 registered a CPU pool, but its backend is `cpu_merge`, our
+reference merge, which is about twice as slow per core as RocksDB's compaction (FULL-RESULTS
+§10), so it is not a fair CPU baseline. E9 replaces it with a CPU backend that runs RocksDB's
+compaction code and compares the two at equal hourly cost.
+
+- **Prerequisite 1, a tuned CPU backend (`rocksdb_merge`).** A new `lsm_compaction_server
+  --backend rocksdb_merge` serves the same request and reply as `cuda_merge`. For each request it
+  decodes the input blocks with RocksDB's block reader and decompression, merges the runs with
+  RocksDB's merging iterator and `CompactionIterator` (the request's snapshots, and the
+  output-level and deeper-file key ranges for tombstones), builds data blocks with RocksDB's
+  `BlockBuilder`, compresses them with RocksDB's codec at the column family's level, computes
+  block checksums, and returns the blocks, boundary keys and filter hashes. `--engines K` sets the
+  number of concurrent merges; each merge runs on one thread. Gates, all required before any E9
+  trial, recorded in this file:
+  1. **Correct:** every case of `tests/remote_compaction_test.sh` (snapshots, deletes, ZSTD,
+     no compression, large values, TTL, parallel subcompactions) matches native RocksDB.
+  2. **Tuned:** for each r7-direct workload (128-byte LZ4, 32-byte LZ4, 128-byte ZSTD), the
+     server's CPU-seconds per GiB of input are within 15% of native RocksDB's compaction-thread
+     CPU-seconds per GiB for the same compaction on the same host. If not, E9 is not run and the
+     paper keeps its present wording.
+  3. **Scales:** with K merges on K physical cores, input GiB/s is at least 0.8·K times one
+     merge's, for K in {1, 4, 8}.
+- **Prerequisite 2, hardware.** The equal-cost pool is the GPU arm's hourly price at
+  `prices.json` rates: $3.0061 (GPU) + 4 × $0.08925 (worker cores) = $3.363/h, or 37 physical
+  cores; the pool arm uses 36 (the largest even count not above it). Only pyke and malphite share
+  the 192.168.100.0/24 RoCE fabric, and malphite has 10 cores.
+  - **Preferred:** a host with at least 36 free physical cores joins 192.168.100.0/24 (for
+    example jax, if its RoCE port is moved; a lab-administrator request). Databases run on
+    pyke exactly as in M5.
+  - **Fallback, registered now:** if no such host is available by 2027-01-15, the pool runs on
+    pyke's NUMA node 1 (24 physical cores) and 4 databases run on pyke's node 0, connected
+    through the NIC over RDMA. All arms then use N = 4, and the GPU arm keeps the worker on
+    malphite. Pools above 24 cores are extrapolated (below) and reported as extrapolations.
+- **Driver change (prerequisite 3):** `rdma_campaign.py r11` gains a `--cpu-backend` option
+  (default `cpu_merge`, so earlier commands are unchanged); `--cpu-host` and `--pools` already
+  exist. Smoke-tested with 1 M keys before block 0; the smoke output is not reported.
+- **Run** (`rdma_campaign.py r11 --cpu-backend rocksdb_merge --cpu-host ... --pools ...`; M5's 4-core database
+  settings, 50 M keys per database, 30 s warm-up plus 120 s, drain, every key verified; 3 blocks,
+  arms shuffled within each block, seed 1900 + block):
+  - `native`: RocksDB on the database cores.
+  - `service-gpu`: M5's worker, `cuda_merge`, K = 4, fair.
+  - `service-rocksdb-P`: `rocksdb_merge` on P physical cores, one merge per core, fair, with
+    P in {8, 16, 36} (preferred) or {8, 16, 24} (fallback).
+  - N = 8 databases (preferred) or N = 4 (fallback). Every arm uses 4 connections per database
+    and the same client binary.
+- **Reported** (`multiplex/analyze.py`, as M5): per-database writes/s in the window and
+  drain-inclusive (primary); longest drain; client CPU per write; server CPU-seconds and input
+  GiB/s; worst p99.9 write latency; CPU fallbacks; cost per billion writes by Equation 1, a pool
+  priced at P × $0.08925/h in place of the GPU and worker cores.
+- **Cores to match the GPU.** If no measured pool matches the GPU arm's drain-inclusive rate,
+  the matching core count is extrapolated from the pools' measured input GiB/s per core (the
+  largest pool's), assuming linear scaling, and labelled as an extrapolation in the paper.
+
+Hypotheses (medians over blocks):
+
+- **Y-E9a (equal cost):** the GPU arm's drain-inclusive writes/s per database is at least
+  1.15× the 36-core pool's (preferred), or at least 1.15× the linear extrapolation of the 24-core
+  pool to 36 cores (fallback, reported as an extrapolation).
+- **Y-E9b (cheaper per write):** the pool that matches the GPU arm's drain-inclusive rate
+  (measured or extrapolated) costs more per billion writes than the GPU arm.
+- **Prediction, not evidence:** at 0.0945 GiB/s per RocksDB core (FULL-RESULTS §2), the GPU
+  arm's 4.30 GiB/s at N = 8 needs about 46 cores ($4.1/h), above the GPU arm's $3.363/h.
+
+**Decision rule.** If Y-E9a fails, the paper states that at equal cost a RocksDB CPU pool
+matches the shared GPU, and argues only from client CPU, latency and rack space. If Y-E9b fails,
+the cost claim for the shared GPU is withdrawn. Every arm is reported whatever the outcome.
+
+## Sharing one GPU across databases on durable storage, E10 (registered 2026-12-08, before any E10 run)
+
+Every multi-database result keeps data in memory with the WAL off. On a single NVMe database,
+offload matched native peak throughput (N6, 1.02×) but kept p99 write latency at 17 ms against
+503 ms at the same offered rate (N5, two runs). E10 asks whether sharing one GPU still helps when
+every database writes to a drive with its WAL on, and measures it the way production hosts run:
+at a fixed load below the drive's limit as well as at peak.
+
+- **Feasibility gate (before any trial; recorded here).** The client host must have a local
+  NVMe or SATA SSD on which: free space is at least N_max × (peak database size during a run,
+  measured in calibration) × 1.25 plus the golden copy; `fio` sequential-write and 50/50
+  read/write bandwidth are recorded; the drive model and its rated endurance (TBW) are recorded.
+  If pyke has no such drive, the run waits for one (an added drive or another client host on
+  192.168.100.0/24); E10 is not run on `/dev/shm` under any circumstances.
+- **Setup.** M5's client, worker and 4-core database settings, except: every database's files
+  and WAL on the client drive; WAL enabled without a sync per write (RocksDB's default
+  durability); buffered I/O for both designs (the same I/O path); 60 s warm-up plus 300 s
+  window, then drain and full verification; the page cache is dropped before each trial where
+  the account allows it, and whether it was is recorded. Keys per database: 50 M if the space
+  gate allows, else 20 M, fixed before the first trial.
+- **Driver change (prerequisite).** `rdma_campaign.py r9` gains options for the database
+  directory on the client drive, the WAL setting, the level-0 trigger, and a per-database
+  offered rate (the system benchmark already supports `--rate`). Smoke-tested with 1 M keys
+  before block 0; the smoke output is not reported.
+- **Database counts.** N in {1, 4, 8}. If the space gate allows only fewer, N in {1, 2, 4},
+  fixed before the first trial.
+- **Arms** (3 blocks, arms and N shuffled within each block, seed 2100 + block):
+  - `native`: RocksDB with its tuned 4-core settings.
+  - `service-gpu`: M5's worker, K = 4, fair.
+  - `service-gpu-l0`: as `service-gpu`, with the databases' level-0 compaction trigger raised
+    from 4 to 16 (the 2026-11-30 pilot's setting; base-level target and stall limits unchanged).
+- **Two load modes per arm and N.**
+  - *Closed loop:* clients write as fast as they can (drain-inclusive writes/s per database).
+  - *Fixed load:* each database is offered 70% of native's closed-loop drain-inclusive rate per
+    database at the same N, measured in a calibration block (not reported) and frozen in
+    `grid.json` before block 0. Latency counts from each write's scheduled time.
+- **Reported** for every trial: drain-inclusive and window writes/s; client CPU per write; p99 and
+  p99.9 write latency (worst database); drain-inclusive write amplification; device write MB/s,
+  IOPS and busy time from `iostat`; stall fraction; CPU fallbacks; verification.
+
+Hypotheses (medians over blocks, N = 8 or the largest N run):
+
+- **Y-E10a (CPU):** closed-loop client CPU per write with `service-gpu` is at most 0.6× native's.
+- **Y-E10b (latency at fixed load):** fixed-load p99 write latency of the worst database with
+  `service-gpu` is at most 0.5× native's.
+- **Y-E10c (no throughput loss):** closed-loop drain-inclusive writes/s per database with
+  `service-gpu` is at least 0.95× native's.
+- **Y-E10d (write amplification):** `service-gpu-l0`'s drain-inclusive write amplification is at
+  most 0.9× `service-gpu`'s.
+- **Prediction, not evidence:** with 8 databases on one drive, closed-loop throughput is limited
+  by the drive for both designs, so Y-E10c is expected to hold narrowly or fail; Y-E10a and
+  Y-E10b carry the result.
+
+**Decision rule.** The paper reports E10 whatever the outcome. If Y-E10c fails, the paper states
+that on a shared drive, sharing the GPU lowers throughput; if Y-E10b fails, the latency claim is
+limited to a single database (N5).
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost

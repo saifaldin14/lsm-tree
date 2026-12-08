@@ -221,6 +221,8 @@ E8 came from the first critique round and are proposed, not yet approved. Each r
 
 | E7 | **Offload at matched level-0 depth** | Our faster compactions start with fewer level-0 files, so some of the stall and latency gain may come from compacting earlier, not from the GPU | Critique round 1 (PC reviewer) | Trigger grid for ours only (WRITE-AMPLIFICATION.md) | RocksDB and ours at level-0 triggers 4, 8, 16, both designs, same tuned threads; compare throughput, stalls, p99.9 and write amplification at equal mean level-0 depth |
 | E8 | **Long run near saturation** | 5-minute runs with leftover compaction show finite-run throughput, not a steady state | Critique round 1 (PC reviewer) | M5: 5-minute runs, N = 6 and 8 | N = 6 and 8 for 30 minutes; pending compaction bytes, queue length, stalls and throughput over time |
+| E9 | **Equal-cost RocksDB CPU pool over RDMA** | "Why a GPU and not remote CPUs running RocksDB?" E5's pool runs our reference merge, which is not a fair baseline | CaaS-LSM | E5 over TCP only, reference merge | New `rocksdb_merge` backend (RocksDB's own compaction code, gated on matching native CPU per GiB within 15%); 8 databases; GPU worker against pools of 8, 16 and 36 cores (36 = the GPU arm's hourly price); fallback on pyke node 1 with 4 databases |
+| E10 | **Sharing on durable storage over RDMA** | Every multi-database result is in memory with the WAL off | RubbleDB, Spooky, ADOC | One database on NVMe (N5, N6) | 1, 4, 8 databases on the client's drive with the WAL on; native, shared GPU, shared GPU with level-0 trigger 16; closed loop and a fixed load at 70% of native's peak |
 
 **Run status:**
 - E1: registered (commit 0243b26, pushed), running on Zyra since 2026-11-26 in tmux session
@@ -247,6 +249,11 @@ E8 came from the first critique round and are proposed, not yet approved. Each r
   1.03×, 1.20× and 1.16× RocksDB's energy per write at 4, 8 and 16 cores (RocksDB without a
   GPU). Energy saved only where RocksDB is short of CPU. In the paper (Q6) and limitations.
 - E7, E8: not started.
+- E9, E10: registered 2026-12-08 in results/PREREGISTRATION.md. E9 needs the `rocksdb_merge`
+  backend (correct, tuned and scaling gates) and a 36-core host on 192.168.100.0/24, or its
+  registered pyke fallback. E10 needs a drive on the client host that passes the space gate.
+  Both need small driver options in `rdma_campaign.py`. E9 replaces E5 as the RDMA CPU-pool
+  baseline.
 
 Not proposed: a new value-size sweep or a second GPU model (already covered or out of scope).
 
