@@ -1787,6 +1787,19 @@ Every cut is decided before any E4 or E10 trial and is reported as a deviation.
   dropped the curve has two points; the level-0 trigger question stays open; the shorter
   window gives compaction less time to reach steady state on NVMe.
 
+## Interruption and return to the full plan (recorded 2026-12-08 14:25, before resuming)
+
+- **What happened.** At 13:57-13:59 a second working session on the same lab account stopped the
+  E10/E11 chain and the queued E4 and started the faster schedule above. E11's twentieth trial
+  (block 3) was killed mid-run and left no record; the 19 recorded E11 trials completed before
+  the interruption and are unaffected, since every trial copies fresh databases and starts its own
+  server. The faster schedule's first E4 trial started at 13:59:25 and its driver died before any
+  result was recorded; no E4 or E10 data exist.
+- **Decision (Saif, 14:20).** The faster schedule is not used. The original plans apply unchanged:
+  E11 resumes (the driver skips the 19 recorded trials and runs the two missing block-3 trials,
+  `service-fair` at 200k and at 560k, in the registered order), then E10 as in "Run plan for E10
+  and E11", then E4 as in "Run plan for E4" with 3 blocks. Only one session drives the lab hosts.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
