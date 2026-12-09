@@ -1884,6 +1884,33 @@ blocks, per database: N = 4, 458k window and 451k drain-inclusive writes/s, long
 slowest p99.9 11.0 ms; N = 6, 432k and 424k, 6.8 s, 11.0 ms. Against M5's shared arm (K = 4), the
 drain-inclusive ratio is 1.92x at N = 4 and 1.93x at N = 6 (1.96x at N = 1, 1.99x at N = 8).
 
+## E4 after the fix (registered 2026-12-09, before any rerun trial)
+
+- **Cause of the E4 failure (found 2026-12-09).** A compaction session (the CPU path's batched
+  input decoding) keyed blocks by (footer `base_context_checksum`, offset). RocksDB draws that
+  value from a thread-local generator seeded by the thread id, so SST files written by threads that
+  reuse an id (for example short-lived subcompaction threads) can share it: in the 50 M-key golden
+  database built by M5's client build, 5 of 86 SSTs share 2 values. When a CPU fallback compaction
+  read two such files, their blocks at equal offsets got equal keys, and the duplicate check
+  stopped the database with a Corruption status. The check prevented a worse outcome: without it,
+  one file's decoded block could have been handed to the other. Only the fallback path uses these
+  sessions, which is why no run without a worker failure hit it.
+- **Fix** (commit b557101): sessions key blocks by RocksDB's block cache key
+  (`BlockBasedTable::GetCacheKey`, unique per file and offset). Regression test
+  `CompactionSessionTest.InputFilesSharingFooterContext` writes overlapping SSTs from short-lived
+  threads (they share a footer context), ingests them and compacts them on the CPU path: it fails
+  with `Corruption: duplicate block in compaction session` before the fix and passes after;
+  `blocks.*`, `remote.compaction` and `remote.compaction.unix` pass.
+- **Rerun.** On malphite, `include/lsm_lab/compaction_batch.hpp` in `/tmp/sa29ali/lsm-e` (identical
+  to the pre-fix version, md5 c8ca2e578b99d8ee30634259c2f6c56f) is replaced by the fixed file and
+  only `build/e-rdma` (the databases' build on pyke) is rebuilt; the worker build `build/e-cuda` is
+  unchanged. The regression test is built and run in the same tree on Linux before any trial. Then
+  E4 runs exactly as in "Run plan for E4" (`--instances 4 --engines 4 --duration-seconds 240
+  --kill-at 60 --outage 60`, 3 blocks, seed 1300 + block) into a fresh output directory,
+  `/tmp/sa29ali/runs/e4-fixed`, archived to `results/data/rdma/e4-fixed`.
+- **Hypotheses and decision rule** unchanged (Y-E4a-c). The first E4 run stays reported as the
+  failure that was found; the paper reports both.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
