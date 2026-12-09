@@ -1,9 +1,10 @@
 """Figure 1 (right panels): per-database write throughput and GPU utilization as databases
 share one remote GPU over RDMA.
 
-Reads only the archived, key-verified M5 capacity runs in results/data/multiplex/m5
+Reads only archived, key-verified runs: the M5 capacity runs in results/data/multiplex/m5
 (RTX PRO 6000 Blackwell worker, K = 4 engines, four-core databases, medians of three
-trials). Run from any directory:
+trials) and native RocksDB at 4 and 6 databases in results/data/multiplex/m5-native, run
+later on the same hosts and client build to complete M5's native curve. Run from any directory:
     python publish_paper/figures/make_fig1.py
 """
 import json
@@ -16,7 +17,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 HERE = Path(__file__).resolve().parent
-DATA = HERE.parents[1] / "results" / "data" / "multiplex" / "m5" / "r9-capacity.jsonl"
+MULTIPLEX = HERE.parents[1] / "results" / "data" / "multiplex"
+DATA = [MULTIPLEX / "m5" / "r9-capacity.jsonl", MULTIPLEX / "m5-native" / "r9-native-4-6.jsonl"]
 
 SHARED, NATIVE = "#D55E00", "#4d4d4d"
 INK = "#1a1a1a"
@@ -25,7 +27,7 @@ INK = "#1a1a1a"
 def load():
     """{(design, N): {"drain_incl": median per-database mean, "gpu": median window GPU %}}."""
     trials = {}
-    for line in DATA.read_text().splitlines():
+    for line in (line for path in DATA for line in path.read_text().splitlines()):
         record = json.loads(line)
         results = list(record["results"].values())
         if any(code != 0 for code in record["exit_codes"].values()):
@@ -60,14 +62,14 @@ def main():
 
     ax.plot(shared, [table[("service-fair", n)]["drain_incl"] / 1e3 for n in shared], "-D", color=SHARED,
             markersize=3.5, linewidth=1.3, label="Shared GPU")
-    ax.plot(native, [table[("native", n)]["drain_incl"] / 1e3 for n in native], "s", linestyle="none", color=NATIVE,
+    ax.plot(native, [table[("native", n)]["drain_incl"] / 1e3 for n in native], "--s", color=NATIVE,
             markersize=3.5, linewidth=1.1, label="Native RocksDB")
     for n in native:
         if ("service-fair", n) in table:
             gain = table[("service-fair", n)]["drain_incl"] / table[("native", n)]["drain_incl"]
             ax.annotate(f"{gain:.2f}×", (n, table[("service-fair", n)]["drain_incl"] / 1e3), xytext=(0, 4),
                         textcoords="offset points", ha="left" if n == shared[0] else "center", va="bottom",
-                        fontsize=7, fontweight="bold", color=INK)
+                        fontsize=6.3, fontweight="bold", color=INK)
     ax.set_ylim(0, 1100)
     ax.set_xlim(0.4, 8.6)
     ax.set_xticks(shared)

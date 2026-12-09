@@ -88,8 +88,8 @@ stay within 8\% of native RocksDB, and over TCP the network limits throughput.
   100-Gb/s RDMA. (b) Per-database write throughput counted through compaction drain,
   with the ratio to native RocksDB on the same cores. (c) Sampled GPU utilization
   during the write window; the dashed line is the prediction from one database
-  (Equation~\ref{eq:capacity}). Medians of three trials; native RocksDB was measured at one
-  and eight databases. Panel (a) shows the target deployment; in our experiments all
+  (Equation~\ref{eq:capacity}). Medians of three trials; native RocksDB at four and six
+  databases was run later on the same hosts and client build. Panel (a) shows the target deployment; in our experiments all
   databases run on one database host.}
   \label{fig:teaser}
 \end{teaserfigure}
@@ -620,6 +620,8 @@ choice of four engines. Figure~\ref{fig:teaser} and Table~\ref{tab:m5} give the 
            &     & (k/s) & (k/s) & busy & (s) & (ms) & (\$/B) \\
     \midrule
     Native & 1 & 475 & 465 & ---  & 6.3  & 10.5 & 0.213 \\
+    Native & 4 & 458 & 451 & ---  & 5.9  & 11.0 & 0.220 \\
+    Native & 6 & 432 & 424 & ---  & 6.8  & 11.0 & 0.234 \\
     Native & 8 & 402 & 394 & ---  & 8.5  & 11.0 & 0.252 \\
     \midrule
     Shared, $K{=}4$ & 1 & 918 & 914 & 19\% & 0.9  & 8.1 & 1.131 \\
@@ -636,7 +638,8 @@ With one database, offload nearly doubles drain-inclusive throughput (914k again
 465k writes/s), but the GPU is busy only 19\% of the time. Adding databases fills the
 idle time while each database loses little throughput. At four and six databases, the
 GPU is 72\% and 96\% busy, and each database keeps 95\% and 89\% of the one-database
-rate.
+rate. Native RocksDB also slows as databases share the host, so the gain stays between
+1.92$\times$ and 1.99$\times$ at every count (Figure~\ref{fig:teaser}b).
 
 \paragraph{Saturation.}
 At eight databases the GPU is 98\% busy and aggregate window throughput still rises,
