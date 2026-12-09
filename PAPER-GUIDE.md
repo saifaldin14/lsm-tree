@@ -230,8 +230,8 @@ E8 came from the first critique round and are proposed, not yet approved. Each r
   and used in Figure 7b and Sections 6.1 and 8.
 - E11: done 2026-12-08 (21 trials, all verified; Y-E11a supported, Y-E11b not); archived to
   `results/data/multiplex/e11/`, in the paper as Table `tab:e11`.
-- E4: queued on malphite (tmux `e4`, log `/tmp/sa29ali/e4.log`) to start when the E10/E11 chain
-  ends; run plan recorded in the registration before any E4 trial.
+- E4: first run found a fallback bug (Y-E4a failed, 1/3 blocks); fixed (b557101, 096bafe); rerun
+  2026-12-09 supported Y-E4a-c; data in `results/data/rdma/e4` and `results/data/rdma/e4-fixed`.
 - E2–E5: registered (commit 6b70430, pushed). Drivers smoke-tested on Malphite and Pyke
   (not reported). Fresh build of the registered sources on Malphite's local disk
   (`/tmp/sa29ali/lsm-e`, CUDA 12.8, sm_86). Chain `results/e_chain.sh` runs E4 → E3 → E2 →

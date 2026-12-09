@@ -1918,6 +1918,18 @@ drain-inclusive ratio is 1.92x at N = 4 and 1.93x at N = 6 (1.96x at N = 1, 1.99
   `remote.compaction` and `remote.compaction.unix` pass on Linux (malphite, `build/e-rdma`) and
   macOS. The rerun uses this build (client `lsm_system_bench` md5 616bf2c7f2c12c46c2a9abdaec30444c).
 
+**Outcome of the rerun (written 2026-12-09, after the runs; data `data/rdma/e4-fixed/r10-failure.jsonl`,
+md5 364b08abddcc430fe7724ae1e8f10f06; analysis `rdma/analyze_e4.py`).** 9 trials, 2026-12-09
+07:07-07:55, kill at database second 90 and restart 60 s later in every `service-kill` trial.
+- **Y-E4a: supported (3 of 3 blocks).** Every database in every trial exited normally and verified
+  all 50 M keys; in the `service-kill` trials each database fell back to the CPU 84-102 times
+  (342, 367, 388 per trial).
+- **Y-E4b: supported.** Summed writes/s during the outage / native in the same seconds: 1.05, 1.15,
+  1.17 (median 1.15).
+- **Y-E4c: supported.** Recovery 8, 14, 13 s (median 13).
+- Per-database drain-inclusive writes/s, medians over blocks: `service` 896k, `service-kill` 799k,
+  `native` 466k.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
