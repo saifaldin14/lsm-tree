@@ -137,7 +137,8 @@ input blocks of one subcompaction at a time. The worker verifies, decompresses, 
 and recompresses those blocks on the GPU under one CUDA context, schedules requests
 from all databases across a small pool of GPU engines, and returns blocks that
 an unpatched RocksDB can read. Because the worker holds no database state, a failed or
-restarted worker costs only a retry or a fall back to CPU compaction. On the database
+restarted worker costs only a retry or a fall back to CPU compaction. When we killed the
+worker under load, every database kept writing and verified every key afterward. On the database
 side, the extension is a block-transform interface and a 532-line patch to 21 RocksDB
 source files, applied at build time to the pinned release.
 
@@ -262,7 +263,7 @@ the measurement that shows it.
     & Mechanism & Evidence \\
     \midrule
     R1 & RocksDB writes and installs every SST (\S\ref{sec:ssts}) & Outputs match native RocksDB; every key verified (\S\ref{sec:ssts}) \\
-    R2 & Retry, CPU fallback, drain (\S\ref{sec:worker}) & Fault-injection tests (\S\ref{sec:ssts}) \\
+    R2 & Retry, CPU fallback, drain (\S\ref{sec:worker}) & Worker killed under load: every key verified, recovery in 13\,s (\S\ref{sec:operating}) \\
     R3 & Memory admission, fair queuing (\S\ref{sec:worker}) & No out-of-memory requeues at $K{=}4$; slowest of 8 at 0.95 of fastest; bursts (\S\ref{sec:pays}, \S\ref{sec:operating}) \\
     R4 & GPU compression and checksums (\S\ref{sec:pipeline}) & 2.6--6.5$\times$ less host CPU than partial offload (\S\ref{sec:placement}) \\
     R5 & One-sided RDMA push (\S\ref{sec:transports}) & 0.013 vs.\ 0.97 CPU-s/GiB over TCP (Table~\ref{tab:transports}) \\
@@ -947,6 +948,25 @@ node rather than to the GPU queue. A rack pool runs the worker on its own host, 
 should remove this contention; we have not yet measured heavy and light databases over
 RDMA (Section~\ref{sec:limitations}).
 
+\paragraph{Worker failure.}
+To test R2 under load, we killed the worker with \texttt{SIGKILL} 60\,s into the
+measurement window while four four-core databases wrote through it over RDMA, and
+restarted it on the same endpoint 60\,s later (three blocks, each also running the
+shared worker without a failure and native RocksDB). The first run found a bug. In two
+of three blocks, one database stopped with a corruption status. The CPU fallback
+decodes a compaction's input blocks in one batch, which identified each block by its
+file's footer context value and offset. RocksDB draws that value from a thread-local
+generator seeded by the thread id, so files written by threads that reuse an id share
+it, and blocks of two such input files collided. A duplicate check stopped the
+compaction before it wrote any output, instead of handing one file's block to the
+other. We now identify blocks by RocksDB's block cache key, which is unique per file and
+offset, and added a regression test. In the rerun, every database in every block kept
+writing, fell back to its own cores 84--102 times, and verified all 50 million keys.
+During the outage the four databases together wrote 1.15$\times$ as fast as native
+RocksDB (median; 1.05--1.17$\times$), and 13\,s after the restart (median; 8--14\,s)
+they were back to 90\% of their earlier rate. Over the whole run, each database averaged
+799k writes/s, against 896k without the failure and 466k for native RocksDB.
+
 \paragraph{Same-host sharing.}
 When databases and the GPU share one server, CUDA MPS~\cite{cudamps} is the natural
 alternative. With six four-core databases on the A6000, MPS fell back to the CPU 30 to
@@ -1121,9 +1141,10 @@ comparison (\$0.782 vs.\ \$0.945 per GiB/s per hour) suggests that a busy GPU wo
 is cost-competitive with CPU cores, but an equal-cost comparison with a tuned
 CaaS-LSM-style pool remains open.
 
-\paragraph{Failure under load.}
-Failure handling is covered by fault-injection tests in which the worker crashes
-mid-run; we have not yet measured a worker failure under a sustained multi-database load.
+\paragraph{Failure modes.}
+We measured one failure mode under load: a killed and restarted worker serving four
+databases on one host. Network partitions, slow workers, and the loss of several workers
+remain untested.
 
 \paragraph{Storage and scale.}
 The sharing study uses memory-backed storage with the WAL disabled, runs all databases
