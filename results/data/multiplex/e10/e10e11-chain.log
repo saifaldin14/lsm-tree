@@ -1,0 +1,94 @@
+== E11 start Tue Dec  8 12:19:59 PM EST 2026
+r9 repetition 1 service-fair N=8 rate=280000: per-database [280, 280, 280, 280, 280, 280, 280, 280] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native N=8 rate=360000: per-database [359, 361, 361, 361, 360, 360, 360, 360] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=200000: per-database [200, 200, 200, 200, 200, 200, 200, 200] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native N=8 rate=280000: per-database [280, 280, 280, 280, 280, 280, 280, 280] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=360000: per-database [360, 360, 360, 360, 360, 360, 360, 360] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=560000: per-database [560, 560, 560, 560, 560, 560, 560, 560] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native N=8 rate=200000: per-database [200, 200, 200, 200, 200, 200, 200, 200] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 2 service-fair N=8 rate=560000: per-database [560, 560, 560, 560, 560, 560, 560, 560] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 2 native N=8 rate=280000: per-database [280, 280, 280, 280, 280, 280, 280, 280] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 2 service-fair N=8 rate=200000: per-database [200, 200, 200, 200, 200, 200, 200, 200] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 2 native N=8 rate=360000: per-database [359, 360, 360, 360, 360, 360, 361, 360] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 2 native N=8 rate=200000: per-database [200, 200, 200, 200, 200, 200, 200, 200] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 2 service-fair N=8 rate=280000: per-database [280, 280, 280, 280, 280, 280, 280, 280] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 2 service-fair N=8 rate=360000: per-database [360, 360, 360, 360, 360, 360, 360, 360] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 3 native N=8 rate=280000: per-database [280, 280, 280, 280, 280, 280, 280, 280] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 3 native N=8 rate=200000: per-database [200, 200, 200, 200, 200, 200, 200, 200] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 3 service-fair N=8 rate=280000: per-database [280, 280, 280, 280, 280, 280, 280, 280] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 3 service-fair N=8 rate=360000: per-database [360, 360, 360, 360, 360, 360, 360, 360] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 3 native N=8 rate=360000: per-database [360, 360, 360, 360, 360, 360, 360, 361] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== RESUME after interruption Tue Dec  8 02:19:42 PM EST 2026
+== E11 start Tue Dec  8 02:19:42 PM EST 2026
+r9 repetition 3 service-fair N=8 rate=200000: per-database [200, 200, 200, 200, 200, 200, 200, 200] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 3 service-fair N=8 rate=560000: per-database [560, 560, 560, 560, 560, 560, 560, 560] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E11 exit 0 Tue Dec  8 02:29:57 PM EST 2026
+== E10 calibration start Tue Dec  8 02:29:57 PM EST 2026
+r9 repetition 1 native N=1 rate=None: per-database [551] k ops/s, exits {'db0': 0}
+r9 repetition 1 native N=2 rate=None: per-database [523, 528] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 1 native N=4 rate=None: per-database [445, 445, 442, 443] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+== E10 calibration exit 0 Tue Dec  8 02:49:59 PM EST 2026
+rates {'1': 382000, '2': 366000, '4': 305000}
+== E10 closed start Tue Dec  8 02:49:59 PM EST 2026
+r9 repetition 1 service-fair N=2 rate=None: per-database [632, 639] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 1 native N=4 rate=None: per-database [440, 438, 442, 442] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 1 service-fair-l0-16 N=1 rate=None: per-database [857] k ops/s, exits {'db0': 0}
+r9 repetition 1 service-fair-l0-16 N=4 rate=None: per-database [433, 421, 422, 425] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 1 native N=1 rate=None: per-database [544] k ops/s, exits {'db0': 0}
+r9 repetition 1 service-fair-l0-16 N=2 rate=None: per-database [692, 687] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 1 service-fair N=1 rate=None: per-database [806] k ops/s, exits {'db0': 0}
+r9 repetition 1 native N=2 rate=None: per-database [515, 522] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 1 service-fair N=4 rate=None: per-database [395, 388, 390, 393] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 service-fair-l0-16 N=2 rate=None: per-database [681, 684] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 2 native N=1 rate=None: per-database [560] k ops/s, exits {'db0': 0}
+r9 repetition 2 native N=4 rate=None: per-database [448, 443, 442, 439] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 service-fair-l0-16 N=1 rate=None: per-database [865] k ops/s, exits {'db0': 0}
+r9 repetition 2 service-fair N=4 rate=None: per-database [408, 389, 386, 396] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 native N=2 rate=None: per-database [526, 527] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 2 service-fair N=1 rate=None: per-database [816] k ops/s, exits {'db0': 0}
+r9 repetition 2 service-fair N=2 rate=None: per-database [643, 640] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 2 service-fair-l0-16 N=4 rate=None: per-database [429, 435, 429, 430] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 service-fair-l0-16 N=4 rate=None: per-database [432, 427, 424, 434] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 service-fair N=1 rate=None: per-database [814] k ops/s, exits {'db0': 0}
+r9 repetition 3 native N=2 rate=None: per-database [529, 529] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 3 native N=1 rate=None: per-database [548] k ops/s, exits {'db0': 0}
+r9 repetition 3 native N=4 rate=None: per-database [447, 442, 445, 440] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 service-fair N=2 rate=None: per-database [652, 639] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 3 service-fair-l0-16 N=2 rate=None: per-database [684, 677] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 3 service-fair-l0-16 N=1 rate=None: per-database [859] k ops/s, exits {'db0': 0}
+r9 repetition 3 service-fair N=4 rate=None: per-database [396, 390, 397, 397] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+== E10 closed exit 0 Tue Dec  8 05:46:56 PM EST 2026
+== E10 fixed N=1 rate=382000 start Tue Dec  8 05:46:56 PM EST 2026
+r9 repetition 1 native N=1 rate=382000: per-database [382] k ops/s, exits {'db0': 0}
+r9 repetition 1 service-fair N=1 rate=382000: per-database [382] k ops/s, exits {'db0': 0}
+r9 repetition 1 service-fair-l0-16 N=1 rate=382000: per-database [382] k ops/s, exits {'db0': 0}
+r9 repetition 2 native N=1 rate=382000: per-database [382] k ops/s, exits {'db0': 0}
+r9 repetition 2 service-fair-l0-16 N=1 rate=382000: per-database [382] k ops/s, exits {'db0': 0}
+r9 repetition 2 service-fair N=1 rate=382000: per-database [382] k ops/s, exits {'db0': 0}
+r9 repetition 3 service-fair-l0-16 N=1 rate=382000: per-database [382] k ops/s, exits {'db0': 0}
+r9 repetition 3 native N=1 rate=382000: per-database [382] k ops/s, exits {'db0': 0}
+r9 repetition 3 service-fair N=1 rate=382000: per-database [382] k ops/s, exits {'db0': 0}
+== E10 fixed N=1 exit 0 Tue Dec  8 06:45:28 PM EST 2026
+== E10 fixed N=2 rate=366000 start Tue Dec  8 06:45:28 PM EST 2026
+r9 repetition 1 native N=2 rate=366000: per-database [366, 366] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 1 service-fair N=2 rate=366000: per-database [366, 366] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 1 service-fair-l0-16 N=2 rate=366000: per-database [366, 366] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 2 native N=2 rate=366000: per-database [366, 366] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 2 service-fair-l0-16 N=2 rate=366000: per-database [366, 366] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 2 service-fair N=2 rate=366000: per-database [366, 366] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 3 service-fair-l0-16 N=2 rate=366000: per-database [366, 366] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 3 native N=2 rate=366000: per-database [366, 366] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 3 service-fair N=2 rate=366000: per-database [366, 366] k ops/s, exits {'db0': 0, 'db1': 0}
+== E10 fixed N=2 exit 0 Tue Dec  8 07:44:12 PM EST 2026
+== E10 fixed N=4 rate=305000 start Tue Dec  8 07:44:12 PM EST 2026
+r9 repetition 1 native N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 1 service-fair N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 1 service-fair-l0-16 N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 native N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 service-fair-l0-16 N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 service-fair N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 service-fair-l0-16 N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 native N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 service-fair N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+== E10 fixed N=4 exit 0 Tue Dec  8 08:43:16 PM EST 2026
+== chain done Tue Dec  8 08:43:16 PM EST 2026

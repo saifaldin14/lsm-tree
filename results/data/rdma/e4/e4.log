@@ -1,0 +1,12 @@
+== chain ended Tue Dec  8 08:43:47 PM EST 2026; last line: == chain done Tue Dec  8 08:43:16 PM EST 2026
+== E4 start Tue Dec  8 08:43:47 PM EST 2026
+r10 repetition 1 service N=4: per-database [882, 907, 884, 909] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}, failure None
+r10 repetition 1 native N=4: per-database [462, 451, 456, 451] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}, failure None
+r10 repetition 1 service-kill N=4: per-database [786, 796, 791, 802] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}, failure {'killed_unix': 1796781376.2248917, 'restarted_unix': 1796781436.2285922, 'restart_endpoint': 'rdma://192.168.100.45:7471'}
+r10 repetition 2 native N=4: per-database [452, 452, 461, 455] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}, failure None
+r10 repetition 2 service N=4: per-database [886, 912, 889, 916] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}, failure None
+r10 repetition 2 service-kill N=4: per-database [821, 808, 800] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 1, 'db3': 0}, failure {'killed_unix': 1796782341.9462821, 'restarted_unix': 1796782401.9508226, 'restart_endpoint': 'rdma://192.168.100.45:7471'}
+r10 repetition 3 service N=4: per-database [890, 908, 892, 909] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}, failure None
+r10 repetition 3 native N=4: per-database [446, 453, 454, 451] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}, failure None
+r10 repetition 3 service-kill N=4: per-database [803, 819, 791] k ops/s, exits {'db0': 1, 'db1': 0, 'db2': 0, 'db3': 0}, failure {'killed_unix': 1796783306.254834, 'restarted_unix': 1796783366.2588239, 'restart_endpoint': 'rdma://192.168.100.45:7471'}
+== E4 exit 0 Tue Dec  8 09:32:02 PM EST 2026

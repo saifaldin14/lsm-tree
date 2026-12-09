@@ -1287,6 +1287,22 @@ Hypotheses (medians over blocks):
 
 If Y-E4a fails, the paper reports the failure and the fallback is called unsafe until fixed.
 
+**Outcome (written 2026-12-09, after the runs; data `data/rdma/e4/r10-failure.jsonl`, md5
+ea46017f1bee00b192eade15ac53adcc; analysis `rdma/analyze_e4.py`).** 9 trials (3 blocks), run 2026-12-08
+20:43-21:32 as in "Run plan for E4". Kill at database second 90 (measurement second 60), restart 60 s
+later, in every `service-kill` trial.
+- **Y-E4a: not supported (1 of 3 blocks).** In blocks 2 and 3 one database (db2, then db0) stopped
+  with `Corruption: duplicate block in compaction session` during a write batch and exited 1 without
+  verification; the other three databases in those trials, and all four in block 1, fell back to the
+  CPU (72-90 fallbacks each), exited normally and verified all 50 M keys. No failure in any `service`
+  or `native` trial. The status comes from the duplicate-block check in `TransformSession::Add`
+  (`src/gpu/block_transform.cpp`); whether stored data was damaged is not known, because the stopped
+  databases were not verified. Per the decision rule, the paper reports the failure and calls the
+  fallback unsafe until fixed.
+- **Y-E4b: supported.** Summed writes/s during the outage / native in the same seconds: 1.20, 0.94,
+  0.91 (median 0.94); blocks 2 and 3 count only the three databases that reported.
+- **Y-E4c: supported.** Recovery 14, 19, 17 s (median 17).
+
 ### A pool of CPU cores as the service, E5 (registered 2026-11-26, before any E5 run)
 
 Reviewers will ask why a GPU and not a pool of remote CPU cores, as in CaaS-LSM. E5 keeps
@@ -1690,6 +1706,22 @@ trials were refused and recorded with the guard's reason; the first version rais
 fixed before this note. A local test with a stand-in `df` confirmed that the guard stops a running
 trial within 10 s and records it.
 
+**Outcome (written 2026-12-09, after the runs; data `data/multiplex/e10/`: e10-closed.jsonl md5
+c02c270735555138cbc5c6b2d86d8b67, e10-fixed.jsonl md5 5154ece5c99d9feb8e98eb1be164faef, rates
+`e10-rates.json` from the unreported calibration: 382k, 366k, 305k writes/s per database at N = 1, 2, 4;
+analysis `multiplex/analyze_e10.py`).** 54 reported trials (27 closed loop, 27 fixed load), 3 blocks
+each, all verified, no CPU fallbacks, no guard event. At N = 4 (medians over blocks):
+- **Y-E10a: not supported.** Closed-loop client CPU per write, shared/native = 3.76/6.05 = 0.62 (bar 0.6).
+- **Y-E10b: supported.** Fixed-load worst p99, shared/native = 109.1/251.7 ms = 0.43 (p99.9 209.7 vs
+  419.4 ms).
+- **Y-E10c: not supported.** Closed-loop drain-inclusive writes/s per database, shared/native =
+  394k/432k = 0.91; the drive was 93% busy with the shared worker (76% native). Per the decision rule,
+  the paper states that on a shared drive, sharing the GPU lowered throughput at N = 4.
+- **Y-E10d: not supported.** Write amplification, trigger-16/shared = 3.68/4.05 = 0.91 (bar 0.9).
+- Not hypothesized: closed-loop shared/native drain-inclusive throughput was 1.48x at N = 1 (811k vs
+  548k) and 1.23x at N = 2 (640k vs 519k); with trigger 16, 1.57x, 1.32x and 0.99x at N = 1, 2, 4.
+  Fixed-load worst p99 was 0.42x native at N = 1 and 0.55x at N = 2.
+
 ## The shared worker at a fixed load, E11 (registered 2026-12-08, before any E11 run)
 
 The paper's fixed-load latency results (v3-openloop-fixed, N5) call the GPU inside one database
@@ -1845,6 +1877,12 @@ reproducing M5's native arm.
 - **No hypothesis**; descriptive. Whatever the result, Figure 1b and Table 6 show native at
   N = 1, 4, 6, 8. No smoke test is run, because pyke is measuring E10; if the first trial fails,
   the failure is recorded and the run is fixed before any reported trial.
+
+**Outcome (written 2026-12-09; data `data/multiplex/m5-native/r9-native-4-6.jsonl`, md5
+b7f5fdedb72f65462e5341a7acbc5326).** 6 trials, 2026-12-08 21:32-21:54, all verified. Medians over
+blocks, per database: N = 4, 458k window and 451k drain-inclusive writes/s, longest drain 5.9 s,
+slowest p99.9 11.0 ms; N = 6, 432k and 424k, 6.8 s, 11.0 ms. Against M5's shared arm (K = 4), the
+drain-inclusive ratio is 1.92x at N = 4 and 1.93x at N = 6 (1.96x at N = 1, 1.99x at N = 8).
 
 ## Changes after data collection
 

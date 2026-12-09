@@ -1,0 +1,9 @@
+== E4 ended Tue Dec  8 09:32:53 PM EST 2026; last line: == E4 exit 0 Tue Dec  8 09:32:02 PM EST 2026
+== native 4,6 start Tue Dec  8 09:32:53 PM EST 2026
+r9 repetition 1 native N=4 rate=None: per-database [476, 454, 452, 471] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 1 native N=6 rate=None: per-database [421, 437, 418, 446, 424, 448] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+r9 repetition 2 native N=4 rate=None: per-database [456, 444, 453, 454] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 native N=6 rate=None: per-database [420, 430, 423, 448, 411, 444] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+r9 repetition 3 native N=6 rate=None: per-database [425, 436, 413, 449, 420, 447] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+r9 repetition 3 native N=4 rate=None: per-database [456, 459, 462, 454] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+== native 4,6 exit 0 Tue Dec  8 09:54:43 PM EST 2026
