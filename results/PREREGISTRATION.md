@@ -1930,6 +1930,83 @@ md5 364b08abddcc430fe7724ae1e8f10f06; analysis `rdma/analyze_e4.py`).** 9 trials
 - Per-database drain-inclusive writes/s, medians over blocks: `service` 896k, `service-kill` 799k,
   `native` 466k.
 
+## Fixing E10's throughput loss: aligned file cuts and an adaptive level-0 trigger, E12 (registered 2026-12-09, before any E12 trial)
+
+E10 found that at N = 4 on pyke's shared system NVMe, the shared worker wrote 0.91x native's
+drain-inclusive writes/s per database (Y-E10c failed; the drive was 93% busy) and its client CPU
+per write was 0.62x native's (Y-E10a failed against 0.6). E10's results stand as measured and are
+reported. E12 tests two changes to the code aimed at the cause, extra bytes written per user byte:
+
+- **Aligned file cuts.** RocksDB ends an output file when the next key enters a new file of the
+  level below the output (a grandparent), so later compactions of that file overlap fewer files.
+  With built output, the client applies that rule only at the first key of each GPU-built block, so
+  a file can run up to one block past a boundary and overlap one more grandparent. The client now
+  sends the grandparents' smallest and largest keys with each job, and the worker (CPU reference
+  and CUDA) also starts a block wherever a boundary falls between two entries. `LSM_ALIGNED_CUTS=0`
+  restores the earlier behaviour. Check (macOS, cpu_merge worker; not reported): in an L0-to-L1
+  compaction of 200 k keys over 18 L2 files (`lsm_compaction_bench --grandparents`), native's 9
+  output files overlap 18 L2 files in total; built output overlaps 26 without the change and 18
+  with it, and every version matches native. That case is now part of `remote.compaction`.
+- **Adaptive level-0 trigger** (`lsm_system_bench --adaptive-l0 true`;
+  `include/lsm_lab/adaptive_l0.hpp`). Offloaded compaction keeps level 0 nearly empty, so each
+  L0-to-L1 compaction carries little new data. Every second the benchmark feeds the database
+  device's utilisation to a controller that raises every database's
+  `level0_file_num_compaction_trigger` one step (4, 8, 16) when the mean over the last 5 s is at
+  least 0.80, at most once per 5 s, and lowers it one step when the mean over the last 10 s is at
+  most 0.50, at most once per 10 s. Stall limits are unchanged; without a device (tmpfs) the
+  trigger never moves. Each change and the seconds spent at each trigger are recorded.
+- **What is already known.** E10's static trigger 16 gave 0.99x native at N = 4. Under a busy drive
+  the adaptive trigger is expected to reach 16 within about 10 s, so its closed-loop result should
+  be close to static trigger 16's; its purpose is to keep the default trigger (and a small level 0
+  for reads) when the drive is not busy, which this write-only experiment does not measure. The
+  CPU per write left with the shared worker is mostly foreground writes, WAL and flush, which
+  neither change targets; Y-E12c may fail.
+
+- **Setup.** E10's N = 4 closed-loop and fixed-load settings exactly (M5 environment, 20 M keys per
+  database, `--db-scratch /tmp/sa29ali/e10 --wal --min-free-gb 15`, 60 s warm-up plus 300 s window,
+  then drain and full verification), with code and driver at the commit that adds this entry,
+  built fresh for both hosts (`build/e-rdma` for pyke's databases, `build/e-cuda` for malphite's
+  worker; the job format changed, so both are rebuilt). Fixed-load rate: E10's frozen N = 4 rate,
+  305,000 writes/s per database (`data/multiplex/e10/e10-rates.json`).
+- **Arms, closed loop** (3 blocks, arms shuffled within each block, seed 2400 + block): `native`;
+  `service-fair-nocuts` (E10's `service-gpu` behaviour); `service-fair-cuts`;
+  `service-fair-adaptive-nocuts`; `service-fair-adaptive-cuts`; `service-fair-l0-16` (static
+  trigger 16, with cuts).
+- **Arms, fixed load** (3 blocks, seed 2500 + block): `native`, `service-fair-nocuts`,
+  `service-fair-adaptive-cuts`.
+- **Reported** as in E10, plus each adaptive trial's trigger changes and seconds at each trigger.
+
+Hypotheses (N = 4, medians over blocks):
+
+- **Y-E12a (cuts):** closed-loop drain-inclusive write amplification of `service-fair-cuts` is at
+  most 0.97x `service-fair-nocuts`'s.
+- **Y-E12b (throughput):** closed-loop drain-inclusive writes/s per database of
+  `service-fair-adaptive-cuts` is at least 0.95x native's (E10's bar).
+- **Y-E12c (CPU):** closed-loop client CPU per write of `service-fair-adaptive-cuts` is at most
+  0.6x native's (E10's bar).
+- **Y-E12d (latency kept):** fixed-load worst-database p99 write latency of
+  `service-fair-adaptive-cuts` is at most 0.5x native's (E10's bar).
+- **Manipulation check (not a hypothesis):** in closed loop, the adaptive arms spend at least half
+  of the window at trigger 16; if they do not, Y-E12b and Y-E12c are reported as not testing the
+  controller.
+
+**Decision rule.** Reported whatever the outcome, next to E10. If Y-E12b holds, the paper states
+that with these two changes the shared worker matched native throughput at N = 4 on the shared
+drive, and that E10 measured the earlier code. If it fails, the paper keeps E10's statement. The
+comparison with `service-fair-l0-16` is reported either way: if static trigger 16 does as well as
+the adaptive trigger, the paper says so.
+
+**Run plan.** Main is merged and pushed with this entry before any trial. On malphite,
+`/tmp/sa29ali/lsm-e` is updated to that commit (current binaries backed up), `~/rdma-private/e_build.sh`
+rebuilds both builds, the client is copied to pyke, and the E10 driver invocation runs twice
+from `/tmp/sa29ali/lsm-e/results/rdma` into `/tmp/sa29ali/runs/e12`:
+closed loop `--experiment r9 --counts 4 --native-counts 4 --policies "" --arms
+service-fair-nocuts,service-fair-cuts,service-fair-adaptive-nocuts,service-fair-adaptive-cuts
+--l0-triggers 16 --seed-base 2399 --results-name e12-closed.jsonl`, then fixed load `--rates 305000
+--arms service-fair-nocuts,service-fair-adaptive-cuts --seed-base 2499 --results-name
+e12-fixed.jsonl`, both with E10's settings. Smoke test first with 1 M keys and N = 2 (not
+reported). Archived to `results/data/multiplex/e12`.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
