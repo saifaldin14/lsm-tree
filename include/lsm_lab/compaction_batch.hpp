@@ -6,7 +6,8 @@
 // can share it.
 static CompactionBlockKey LsmCompactionBlockKey(const BlockBasedTable::Rep *rep, const BlockHandle &handle)
 {
-    const auto key = BlockBasedTable::GetCacheKey(rep->base_cache_key, handle).AsSlice();
+    const CacheKey cache_key = BlockBasedTable::GetCacheKey(rep->base_cache_key, handle);
+    const Slice key = cache_key.AsSlice();
     return {DecodeFixed64(key.data()), DecodeFixed64(key.data() + 8)};
 }
 

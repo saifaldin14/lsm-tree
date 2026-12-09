@@ -1910,6 +1910,13 @@ drain-inclusive ratio is 1.92x at N = 4 and 1.93x at N = 6 (1.96x at N = 1, 1.99
   `/tmp/sa29ali/runs/e4-fixed`, archived to `results/data/rdma/e4-fixed`.
 - **Hypotheses and decision rule** unchanged (Y-E4a-c). The first E4 run stays reported as the
   failure that was found; the paper reports both.
+- **Correction before any rerun trial (2026-12-09).** Run on Linux, the regression test still
+  failed after b557101: the key was decoded from a `Slice` into a destroyed temporary `CacheKey`,
+  which read as zeros under gcc -O3 (macOS happened to pass). Fixed in the next commit by keeping
+  the `CacheKey` alive; a temporary trace showed four test files sharing one footer context
+  (253d9f16) with four distinct session keys. With the corrected fix, `blocks.*`,
+  `remote.compaction` and `remote.compaction.unix` pass on Linux (malphite, `build/e-rdma`) and
+  macOS. The rerun uses this build (client `lsm_system_bench` md5 616bf2c7f2c12c46c2a9abdaec30444c).
 
 ## Changes after data collection
 
