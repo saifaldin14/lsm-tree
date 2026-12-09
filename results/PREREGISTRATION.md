@@ -2007,6 +2007,22 @@ service-fair-nocuts,service-fair-cuts,service-fair-adaptive-nocuts,service-fair-
 e12-fixed.jsonl`, both with E10's settings. Smoke test first with 1 M keys and N = 2 (not
 reported). Archived to `results/data/multiplex/e12`.
 
+**Builds and smoke tests (2026-12-09, before any E12 trial; not reported).** `/tmp/sa29ali/lsm-e`
+holds `git archive 2082c1a`; `e_build.sh` rebuilt both builds (worker `build/e-cuda/lsm_compaction_server`
+sha256 42b0e35f..., client `build/e-rdma/lsm_system_bench` md5 faabc7bb554a1815bd22ed1913fd844a, copied
+to pyke; earlier binaries kept in `/tmp/sa29ali/bak-pre-e12` on malphite and
+`/tmp/sa29ali/lsm_system_bench.pre-e12` on pyke). On malphite (Linux, CUDA), `blocks.*`,
+`remote.compaction` and `remote.compaction.unix` pass, and `remote_compaction_test.sh` passes with
+the `cuda_merge` backend (grandparent case: native 18 L2 overlaps; CUDA built output 25 without
+aligned cuts, 17 with them). The smoke test used N = 4 rather than 2, with 1 M keys and a 10 s plus
+40 s window: all six closed-loop arms and three fixed-load trials (200k writes/s) ran, every key
+verified, no CPU fallbacks, each arm's environment and flags were recorded as intended. The drive
+was at most 46% busy, so the adaptive trigger stayed at 4. A separate check on pyke (one database,
+200 k keys, `--adaptive-l0 true`, a `dd` with direct I/O loading the drive for its first seconds)
+moved the trigger 4 to 8 at second 5 and 8 to 16 at second 10, then back to 8 at second 26 and 4 at
+second 36 once the drive was idle, with no `SetOptions` error. Analysis script:
+`multiplex/analyze_e12.py`.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
