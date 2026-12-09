@@ -75,6 +75,23 @@ for args in "--delete-fraction 0" "--delete-fraction 0.05 --snapshots 3" \
   run_case "$args"
 done
 
+# Grandparent boundaries: an L0->L1 compaction over a base in L2. Built output must cut L1 files
+# at L2 file boundaries as native RocksDB does, so its L1 files overlap no more L2 files in total.
+rm -rf "$work/db"
+"$bench" --dir "$work/db" --modes native_cpu,remote_merge --records 200000 --l0-files 4 \
+  --target-file-bytes 1048576 --grandparents > "$work/run.json" 2> "$work/run.err" \
+  || { cat "$work/run.err"; failures=$((failures + 1)); }
+python3 - "$work/run.json" <<'PY' || failures=$((failures + 1))
+import json, sys
+native, remote = [json.loads(line) for line in open(sys.argv[1])]
+t = remote["transform"]
+overlaps = [run["layout"]["grandparent_overlaps"] for run in (native, remote)]
+print(f"grandparent cuts: match={remote['matches_reference']} built={t.get('merge_built_jobs')} "
+      f"fallbacks={t.get('merge_fallbacks')} L2 overlaps native={overlaps[0]} remote={overlaps[1]}")
+sys.exit(0 if remote["matches_reference"] and t.get("merge_fallbacks") == 0 and t.get("merge_built_jobs", 0) > 0
+         and overlaps[1] <= overlaps[0] else 1)
+PY
+
 # Relay: a second server forwards every job to the first one.
 LSM_REMOTE_ENDPOINT=$endpoint "$server" --listen "$(listen_on relay)" --backend remote_merge > "$work/relay.out" 2> "$work/relay.err" &
 relay=$!

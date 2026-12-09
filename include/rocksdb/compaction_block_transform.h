@@ -94,6 +94,13 @@ namespace ROCKSDB_NAMESPACE
         std::uint64_t earliest_snapshot_seq = ~0ULL;
         bool check_beyond_ranges = false;
         std::vector<std::pair<std::string, std::string>> beyond_ranges;
+        // Sorted smallest and largest user keys of the files one level below the output level
+        // (RocksDB's grandparents). A block also starts at an entry when some file's smallest key
+        // lies in (previous user key, user key] or its largest key lies in [previous user key,
+        // user key), so CompactionOutputs can cut a file at every grandparent boundary, as it does
+        // on the per-key path. Empty: blocks follow only the size and chunk rules.
+        std::vector<std::string> cut_smallest;
+        std::vector<std::string> cut_largest;
         // Time-to-live filter (LsmTtlCompactionFilter): the newest version of each user key, if
         // a Put whose value holds a big-endian 8-byte timestamp at ttl_offset with
         // timestamp + ttl <= ttl_now, becomes a Delete with the same sequence number (as

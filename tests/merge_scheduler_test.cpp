@@ -1,5 +1,6 @@
 // Unit tests for the shared-accelerator job scheduler (lsm_lab/merge_scheduler.hpp).
 
+#include "lsm_lab/adaptive_l0.hpp"
 #include "lsm_lab/merge_scheduler.hpp"
 
 #include <gtest/gtest.h>
@@ -203,5 +204,52 @@ namespace
         EXPECT_TRUE(lsm_lab::merge_job_urgent(false, true, 20, 20));
         EXPECT_FALSE(lsm_lab::merge_job_urgent(false, true, 19, 20));
         EXPECT_FALSE(lsm_lab::merge_job_urgent(false, false, 40, 20));
+    }
+}
+
+namespace
+{
+    TEST(AdaptiveL0TriggerTest, RaisesOnSustainedLoadAndLowersWhenIdle)
+    {
+        lsm_lab::AdaptiveL0Trigger trigger;
+        // Four busy seconds are not yet a full window.
+        for (int second = 0; second < 4; ++second)
+            EXPECT_EQ(trigger.observe(0.95), 4);
+        EXPECT_EQ(trigger.observe(0.95), 8);
+        // At most one step per raise window, and never above 4x base.
+        for (int second = 0; second < 4; ++second)
+            EXPECT_EQ(trigger.observe(0.95), 8);
+        EXPECT_EQ(trigger.observe(0.95), 16);
+        for (int second = 0; second < 20; ++second)
+            EXPECT_EQ(trigger.observe(0.95), 16);
+        // Moderate load holds the level.
+        for (int second = 0; second < 30; ++second)
+            EXPECT_EQ(trigger.observe(0.65), 16);
+        // Idle steps down once per lower window, never below base.
+        int last = 16;
+        std::vector<int> seen;
+        for (int second = 0; second < 40; ++second)
+        {
+            const int now = trigger.observe(0.1);
+            if (now != last)
+                seen.push_back(now);
+            last = now;
+        }
+        EXPECT_EQ(seen, (std::vector<int>{8, 4}));
+        EXPECT_EQ(trigger.trigger(), 4);
+    }
+
+    TEST(AdaptiveL0TriggerTest, IgnoresShortBurstsAndUsesConfiguredBase)
+    {
+        lsm_lab::AdaptiveL0Trigger::Settings settings;
+        settings.base = 6;
+        lsm_lab::AdaptiveL0Trigger trigger(settings);
+        for (int round = 0; round < 10; ++round)
+        {
+            for (int second = 0; second < 3; ++second)
+                EXPECT_EQ(trigger.observe(1.0), 6);
+            for (int second = 0; second < 3; ++second)
+                EXPECT_EQ(trigger.observe(0.2), 6);
+        }
     }
 }

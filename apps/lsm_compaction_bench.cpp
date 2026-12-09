@@ -5,7 +5,10 @@
 // CompactRange, and reports wall time, whole-process CPU time, per-job
 // statistics and a digest of every internal version (user key, sequence,
 // type, value). Modes that implement compaction correctly must produce
-// identical digests.
+// identical digests. With --grandparents the base level sits in L2 and the
+// measured compaction is the automatic L0->L1 compaction, which RocksDB gives
+// grandparents (L2 files) to cut output files at; the result then also lists
+// the L1 file boundaries and how many L2 files each L1 file overlaps.
 
 #include "lsm_lab/block_transform.hpp"
 #include "lsm_lab/runtime.hpp"
@@ -19,6 +22,7 @@
 
 #include <sys/resource.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -52,6 +56,7 @@ namespace
         std::uint32_t value_bytes = 128;
         std::uint32_t l0_files = 8;
         bool base_level = true;
+        bool grandparents = false;
         double overwrite_fraction = 0.5;
         double delete_fraction = 0.05;
         std::uint32_t snapshots = 0;
@@ -156,6 +161,12 @@ namespace
         options.create_if_missing = true;
         options.error_if_exists = true;
         options.disable_auto_compactions = true;
+        if (config.grandparents)
+        {
+            options.level_compaction_dynamic_level_bytes = false;
+            options.level0_file_num_compaction_trigger = 1;
+            options.max_bytes_for_level_base = 1ULL << 40; // no L1->L2 compaction
+        }
         options.write_buffer_size = 1ULL << 30;
         options.max_write_buffer_number = 4;
         options.target_file_size_base = config.target_file_bytes;
@@ -297,6 +308,33 @@ namespace
         return std::to_string(hash);
     }
 
+    // L1 file boundaries and, per L1 file, the number of L2 files its key range overlaps.
+    Json output_layout(rocksdb::DB *db)
+    {
+        rocksdb::ColumnFamilyMetaData meta;
+        db->GetColumnFamilyMetaData(&meta);
+        Json files = Json::array();
+        std::uint64_t overlaps = 0;
+        if (meta.levels.size() > 2)
+        {
+            auto outputs = meta.levels[1].files;
+            std::sort(outputs.begin(), outputs.end(),
+                      [](const auto &a, const auto &b) { return a.smallestkey < b.smallestkey; });
+            for (const auto &file : outputs)
+            {
+                std::uint64_t overlapped = 0;
+                for (const auto &below : meta.levels[2].files)
+                    overlapped += below.largestkey >= file.smallestkey && below.smallestkey <= file.largestkey;
+                overlaps += overlapped;
+                files.push_back({{"smallest", rocksdb::Slice(file.smallestkey).ToString(true)},
+                                 {"largest", rocksdb::Slice(file.largestkey).ToString(true)},
+                                 {"bytes", file.size},
+                                 {"grandparents", overlapped}});
+            }
+        }
+        return {{"files", files}, {"grandparent_overlaps", overlaps}};
+    }
+
     Json level_shape(rocksdb::DB *db)
     {
         rocksdb::ColumnFamilyMetaData meta;
@@ -334,6 +372,11 @@ namespace
             check(db->Flush(rocksdb::FlushOptions()), "flush base");
             rocksdb::CompactRangeOptions compact;
             compact.bottommost_level_compaction = rocksdb::BottommostLevelCompaction::kForce;
+            if (config.grandparents)
+            {
+                compact.change_level = true;
+                compact.target_level = 2;
+            }
             check(db->CompactRange(compact, nullptr, nullptr), "compact base");
         }
         const auto per_file = static_cast<std::uint64_t>(
@@ -405,7 +448,13 @@ namespace
         perf_control("enable");
         const auto cpu_start = process_cpu_seconds();
         const auto wall_start = std::chrono::steady_clock::now();
-        check(db->CompactRange(compact, nullptr, nullptr), "compact");
+        if (config.grandparents)
+        {
+            check(db->SetOptions({{"disable_auto_compactions", "false"}}), "enable compaction");
+            check(db->WaitForCompact(rocksdb::WaitForCompactOptions()), "wait for compaction");
+        }
+        else
+            check(db->CompactRange(compact, nullptr, nullptr), "compact");
         const auto wall_seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - wall_start).count();
         const auto cpu_seconds = process_cpu_seconds() - cpu_start;
@@ -434,6 +483,8 @@ namespace
                        {"snapshots_held", snapshots.size()},
                        {"transform", transform ? transform->statistics() : Json(nullptr)},
                        {"transform_before", transform_before}};
+        if (config.grandparents)
+            result["layout"] = output_layout(db.get());
         {
             const std::lock_guard guard(recorder->mutex_);
             result["jobs"] = recorder->jobs;
@@ -498,6 +549,8 @@ namespace
                 config.l0_files = static_cast<std::uint32_t>(std::stoul(value()));
             else if (name == "--no-base")
                 config.base_level = false;
+            else if (name == "--grandparents")
+                config.grandparents = true;
             else if (name == "--overwrite-fraction")
                 config.overwrite_fraction = std::stod(value());
             else if (name == "--delete-fraction")

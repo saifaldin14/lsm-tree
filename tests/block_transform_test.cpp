@@ -1,8 +1,11 @@
 #include "lsm_lab/block_transform.hpp"
+#include "lsm_lab/merged_input.hpp"
 
 #include <gtest/gtest.h>
 #include <lz4.h>
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -348,6 +351,69 @@ namespace lsm_lab
             }
             db.reset();
             fs::remove_all(root);
+        }
+
+        // Block first user keys of build_output_blocks over even keys key000000..key000998.
+        std::vector<std::string> built_block_starts(const rocksdb::CompactionOutputSpec &spec)
+        {
+            std::string packed;
+            std::vector<MergedEntry> entries;
+            for (int index = 0; index < 1000; index += 2)
+            {
+                char user[16];
+                std::snprintf(user, sizeof(user), "key%06d", index);
+                MergedEntry entry;
+                entry.offset = packed.size();
+                entry.key_bytes = static_cast<std::uint32_t>(std::strlen(user) + 8);
+                entry.value_bytes = 100;
+                packed.append(user);
+                rocksdb::PutFixed64(&packed, (static_cast<std::uint64_t>(index + 1) << 8) | 1);
+                packed.append(100, static_cast<char>('a' + index % 26));
+                entries.push_back(entry);
+            }
+            std::unique_ptr<rocksdb::CompactionMergedInput> output;
+            bool built = false;
+            MergeRunStats stats;
+            const auto status = build_output_blocks(packed.data(), entries.data(), entries.size(), spec, {}, &output,
+                                                    &built, &stats);
+            EXPECT_TRUE(status.ok()) << status.ToString();
+            EXPECT_TRUE(built);
+            std::vector<std::string> starts;
+            if (!built)
+                return starts;
+            const auto *result = output->built_output();
+            std::uint64_t entries_seen = 0;
+            for (std::size_t block = 0; block < result->block_count; ++block)
+            {
+                const auto &info = result->blocks[block];
+                starts.emplace_back(result->keys + info.keys_offset, info.first_key_bytes - 8);
+                entries_seen += info.entries;
+            }
+            EXPECT_EQ(entries_seen, entries.size());
+            return starts;
+        }
+
+        // Every grandparent boundary starts a block, so CompactionOutputs can cut the output
+        // file there as it does on the per-key path.
+        TEST(BuiltOutputTest, BlocksStartAtGrandparentBoundaries)
+        {
+            rocksdb::CompactionOutputSpec spec;
+            spec.enabled = true;
+            spec.lz4 = false;
+            const auto plain = built_block_starts(spec);
+            // A smallest key present (150) and absent (301, so 302 starts); a largest key present
+            // (500, so 502 starts) and absent (701, so 702 starts).
+            spec.cut_smallest = {"key000150", "key000301"};
+            spec.cut_largest = {"key000500", "key000701"};
+            const auto aligned = built_block_starts(spec);
+            const std::vector<std::string> expected{"key000150", "key000302", "key000502", "key000702"};
+            std::size_t already = 0;
+            for (const auto &key : expected)
+            {
+                EXPECT_NE(std::find(aligned.begin(), aligned.end(), key), aligned.end()) << key;
+                already += std::find(plain.begin(), plain.end(), key) != plain.end();
+            }
+            EXPECT_LT(already, expected.size());
         }
     }
 }

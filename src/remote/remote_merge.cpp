@@ -23,7 +23,7 @@ namespace lsm_lab
 
     namespace
     {
-        constexpr std::uint32_t kMetaVersion = 3; // 2: TTL filter fields; 3: scheduling hints
+        constexpr std::uint32_t kMetaVersion = 4; // 2: TTL filter fields; 3: scheduling hints; 4: cut boundaries
         constexpr std::size_t kAlign = 64;
 
         std::size_t align_up(std::size_t value) { return (value + kAlign - 1) / kAlign * kAlign; }
@@ -559,6 +559,12 @@ namespace lsm_lab
             w.put_string(smallest);
             w.put_string(largest);
         }
+        for (const auto *keys : {&o.cut_smallest, &o.cut_largest})
+        {
+            w.put<std::uint64_t>(keys->size());
+            for (const auto &key : *keys)
+                w.put_string(key);
+        }
         w.put<std::uint8_t>(o.ttl);
         w.put<std::uint32_t>(o.ttl_offset);
         w.put<std::uint64_t>(o.ttl_duration);
@@ -619,6 +625,12 @@ namespace lsm_lab
             {
                 smallest = r.get_string();
                 largest = r.get_string();
+            }
+            for (auto *keys : {&o.cut_smallest, &o.cut_largest})
+            {
+                keys->resize(r.get<std::uint64_t>());
+                for (auto &key : *keys)
+                    key = r.get_string();
             }
             o.ttl = r.get<std::uint8_t>() != 0;
             o.ttl_offset = r.get<std::uint32_t>();

@@ -255,6 +255,18 @@ static Status LsmMaybeCreateMergedInput(const Compaction *compaction, ColumnFami
             spec.check_beyond_ranges = true;
             spec.beyond_ranges = LsmBeyondOutputRanges(compaction);
         }
+        // LSM_ALIGNED_CUTS=0 keeps the earlier behaviour (file cuts only at size-rule block starts).
+        const char *aligned = std::getenv("LSM_ALIGNED_CUTS");
+        if (compaction->output_level() != 0 && (aligned == nullptr || std::string(aligned) != "0"))
+        {
+            for (const auto *file : compaction->grandparents())
+            {
+                spec.cut_smallest.push_back(file->smallest.user_key().ToString());
+                spec.cut_largest.push_back(file->largest.user_key().ToString());
+            }
+            std::sort(spec.cut_smallest.begin(), spec.cut_smallest.end());
+            std::sort(spec.cut_largest.begin(), spec.cut_largest.end());
+        }
     }
     const Slice start_slice(request.start_user_key);
     const Slice end_slice(request.end_user_key);

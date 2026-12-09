@@ -475,6 +475,15 @@ R9_FLAGS = {
                 "background-jobs": 4, "batch-size": 100, "disable-wal": True, "allow-fallocate": False},
 }
 
+# E12 service arms (PREREGISTRATION.md): client environment and extra benchmark flags of each.
+# Built-output file cuts at grandparent boundaries are on unless LSM_ALIGNED_CUTS=0.
+R9_ARMS = {
+    "service-fair-nocuts": ("LSM_ALIGNED_CUTS=0", {}),
+    "service-fair-cuts": ("", {}),
+    "service-fair-adaptive-nocuts": ("LSM_ALIGNED_CUTS=0", {"adaptive-l0": True}),
+    "service-fair-adaptive-cuts": ("", {"adaptive-l0": True}),
+}
+
 
 def database_copy_lines(scratch: str, golden: str, n: int, min_free_gb: int = 0) -> list[str]:
     """Shell lines that make N fresh copies of the golden database on the client. With min_free_gb > 0
@@ -552,7 +561,7 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                   native_counts: list[int] | None = None, server_env: str = "", client_env: str = "",
                   rates: list[int] | None = None, service_only_rates: list[int] | None = None,
                   db_scratch: str | None = None, wal: bool = False, l0_triggers: list[int] | None = None,
-                  min_free_gb: int = 0) -> None:
+                  min_free_gb: int = 0, arms: list[str] | None = None) -> None:
     """Several databases on the client machine sharing one remote GPU compaction server over RDMA
     (PREREGISTRATION.md, GPU multiplexing, M2; capacity curve, M5). The client's "db_slots" lists
     [cores, node] for each database in order; the server is restarted for every trial. With
@@ -563,7 +572,8 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
     for the service arms only); db_scratch puts the golden and trial databases in that directory
     instead of the configured scratch; wal keeps the write-ahead log on (no sync per write);
     l0_triggers adds a service-fair arm per level-0 trigger (design "service-fair-l0-T"); min_free_gb
-    refuses or stops a trial when the scratch file system has less free space."""
+    refuses or stops a trial when the scratch file system has less free space. arms adds the named
+    E12 service arms (R9_ARMS)."""
     c, g = cluster.config["client"], cluster.config["gpu"]
     gpu_build = g.get("build", cluster.build)
     scratch = db_scratch or cluster.config["scratch"]
@@ -576,6 +586,10 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
         if results.exists() else set()
     # An empty --policies "" runs no service arms (E10 calibration: native only).
     services = [f"service-{policy}" for policy in policies if policy] + [f"service-fair-l0-{t}" for t in (l0_triggers or [])]
+    unknown = set(arms or []) - set(R9_ARMS)
+    if unknown:
+        raise ValueError(f"unknown arms: {sorted(unknown)}")
+    services += list(arms or [])
     for repetition in range(1, repetitions + 1):
         base = [(design, n) for n in counts for design in services]
         base += [("native", n) for n in (native_counts or sorted({counts[0], counts[-1]}))]
@@ -615,6 +629,11 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                     flags["rate"] = rate
                 if design.startswith("service-fair-l0-"):
                     flags["l0-trigger"] = int(design.rsplit("-", 1)[1])
+                if design in R9_ARMS:
+                    arm_env, arm_flags = R9_ARMS[design]
+                    env = f"{env} {arm_env}"
+                    flags.update(arm_flags)
+                    record["arm_env"] = arm_env
                 record["flags"] = flags
                 options = " ".join(f"--{k} {str(v).lower() if isinstance(v, bool) else v}" for k, v in flags.items())
                 copy = database_copy_lines(scratch, golden, n, min_free_gb)
@@ -861,6 +880,7 @@ def main() -> int:
     parser.add_argument("--l0-triggers", help="r9: comma-separated level-0 triggers for extra service-fair arms (E10)")
     parser.add_argument("--min-free-gb", type=int, default=0,
                         help="r9: refuse or stop a trial below this many GiB free in the scratch file system (E10)")
+    parser.add_argument("--arms", help=f"r9: comma-separated E12 service arms ({', '.join(R9_ARMS)})")
     arguments = parser.parse_args()
     cluster = Cluster(json.loads(arguments.hosts.read_text()))
     arguments.out.mkdir(parents=True, exist_ok=True)
@@ -881,7 +901,7 @@ def main() -> int:
                       [int(r) for r in arguments.service_only_rates.split(",")] if arguments.service_only_rates else None,
                       arguments.db_scratch, arguments.wal,
                       [int(t) for t in arguments.l0_triggers.split(",")] if arguments.l0_triggers else None,
-                      arguments.min_free_gb)
+                      arguments.min_free_gb, arguments.arms.split(",") if arguments.arms else None)
     elif arguments.experiment == "r10":
         experiment_r10(cluster, arguments.out, arguments.repetitions or 3, arguments.records,
                        (arguments.warmup_seconds, arguments.duration_seconds), arguments.instances,

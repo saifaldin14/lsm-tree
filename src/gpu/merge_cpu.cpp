@@ -636,8 +636,23 @@ namespace lsm_lab
             return static_cast<std::uint32_t>(rocksdb::Slice(keys[index]).difference_offset(keys[index - 1]));
         };
 
+        // A grandparent boundary between entries index - 1 and index (see CompactionOutputSpec).
+        const auto boundary_before = [&](std::size_t index) {
+            if (index == 0)
+                return false;
+            const rocksdb::Slice previous(keys[index - 1].data(), keys[index - 1].size() - 8);
+            const rocksdb::Slice current(keys[index].data(), keys[index].size() - 8);
+            const auto less = [](const auto &a, const auto &b) { return rocksdb::Slice(a).compare(rocksdb::Slice(b)) < 0; };
+            const auto smallest = std::upper_bound(spec.cut_smallest.begin(), spec.cut_smallest.end(), previous, less);
+            if (smallest != spec.cut_smallest.end() && rocksdb::Slice(*smallest).compare(current) <= 0)
+                return true;
+            const auto largest = std::lower_bound(spec.cut_largest.begin(), spec.cut_largest.end(), previous, less);
+            return largest != spec.cut_largest.end() && rocksdb::Slice(*largest).compare(current) < 0;
+        };
+
         // Block starts: RocksDB FlushBlockBySizePolicy over BlockBuilder's size
-        // estimate, plus a forced start every kBuiltOutputChunkEntries entries.
+        // estimate, plus a forced start every kBuiltOutputChunkEntries entries and at every
+        // grandparent boundary.
         const std::uint64_t block_bytes = spec.block_bytes;
         const std::uint64_t deviation_limit = (block_bytes * (100 - spec.block_size_deviation) + 99) / 100;
         const std::uint32_t interval = spec.restart_interval;
@@ -650,7 +665,8 @@ namespace lsm_lab
             {
                 const std::uint64_t key_bytes = keys[index].size();
                 const std::uint64_t value_bytes = entries[index].value_bytes;
-                bool flush = index % rocksdb::CompactionOutputSpec::kBuiltOutputChunkEntries == 0;
+                bool flush = index % rocksdb::CompactionOutputSpec::kBuiltOutputChunkEntries == 0 ||
+                             boundary_before(index);
                 if (!flush && !empty)
                 {
                     if (estimate >= block_bytes)

@@ -1036,10 +1036,79 @@ namespace lsm_lab
             hashes[index] = spec.hashes && !same_user ? xxph3(key, user) : 0;
         }
 
+        // Grandparent boundaries (CompactionOutputSpec::cut_smallest, cut_largest).
+        struct CutSpec
+        {
+            const unsigned char *bytes;
+            const std::uint64_t *offsets; // 2 per key (offset, bytes): the smallest keys, then the largest
+            std::uint32_t smallest;
+            std::uint32_t largest;
+        };
+
+        // Index of the first of count keys starting at first that is greater than (Strict) or not
+        // less than key.
+        template <bool Strict>
+        __device__ std::uint32_t cut_bound(const CutSpec &spec, std::uint32_t first, std::uint32_t count,
+                                           const unsigned char *key, std::uint32_t bytes)
+        {
+            std::uint32_t low = 0, high = count;
+            while (low < high)
+            {
+                const auto middle = (low + high) / 2;
+                const auto *entry = spec.offsets + 2 * (first + middle);
+                const int order = compare_bytes(spec.bytes + entry[0], static_cast<std::uint32_t>(entry[1]), key, bytes);
+                if (Strict ? order <= 0 : order < 0)
+                    low = middle + 1;
+                else
+                    high = middle;
+            }
+            return low;
+        }
+
+        // forced[i] = 1 when a grandparent boundary lies between entries i - 1 and i: some smallest key
+        // in (previous user key, user key] or some largest key in [previous user key, user key).
+        __global__ void mark_cuts(const std::uint32_t *order, const GpuEntry *entries, const unsigned char *keys,
+                                  std::uint64_t count, CutSpec spec, unsigned char *forced)
+        {
+            const std::uint64_t index = static_cast<std::uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+            if (index >= count)
+                return;
+            forced[index] = 0;
+            if (index == 0)
+                return;
+            const GpuEntry previous = entries[order[index - 1]];
+            const GpuEntry current = entries[order[index]];
+            const unsigned char *previous_key = keys + previous.key_offset;
+            const unsigned char *current_key = keys + current.key_offset;
+            const auto previous_bytes = static_cast<std::uint32_t>(previous.key_bytes - 8);
+            const auto current_bytes = static_cast<std::uint32_t>(current.key_bytes - 8);
+            const auto smallest = cut_bound<true>(spec, 0, spec.smallest, previous_key, previous_bytes);
+            if (smallest < spec.smallest)
+            {
+                const auto *entry = spec.offsets + 2 * smallest;
+                if (compare_bytes(spec.bytes + entry[0], static_cast<std::uint32_t>(entry[1]), current_key,
+                                  current_bytes) <= 0)
+                {
+                    forced[index] = 1;
+                    return;
+                }
+            }
+            const auto largest = cut_bound<false>(spec, spec.smallest, spec.largest, previous_key, previous_bytes);
+            if (largest < spec.largest)
+            {
+                const auto *entry = spec.offsets + 2 * (spec.smallest + largest);
+                if (compare_bytes(spec.bytes + entry[0], static_cast<std::uint32_t>(entry[1]), current_key,
+                                  current_bytes) < 0)
+                    forced[index] = 1;
+            }
+        }
+
         // One thread per chunk: replays BlockBuilder's size estimate and
-        // FlushBlockBySizePolicy; a block always starts at a chunk boundary.
+        // FlushBlockBySizePolicy; a block always starts at a chunk boundary and wherever
+        // forced (if given) is set.
         __global__ void cut_blocks(const std::uint32_t *order, const GpuEntry *entries, const std::uint32_t *shared,
-                                   std::uint64_t count, BuildSpec spec, std::uint32_t *start)
+                                   const unsigned char *forced, std::uint64_t count, BuildSpec spec,
+                                   std::uint32_t *start)
         {
             const std::uint64_t chunk = static_cast<std::uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
             const std::uint64_t begin = chunk * spec.chunk;
@@ -1054,7 +1123,7 @@ namespace lsm_lab
                 const GpuEntry entry = entries[order[index]];
                 const std::uint64_t key_bytes = entry.key_bytes;
                 const std::uint64_t value_bytes = entry.value_bytes;
-                bool flush = index == begin;
+                bool flush = index == begin || (forced != nullptr && forced[index] != 0);
                 if (!flush && !empty)
                 {
                     if (estimate >= spec.block_bytes)
@@ -2294,9 +2363,42 @@ namespace lsm_lab
                                                                       d_sequences, d_shared, d_distinct, d_hashes,
                                                                       d_error);
                 cuda_ok(cudaGetLastError(), "build_entry_info");
+                unsigned char *d_forced = nullptr;
+                if (!request_spec.cut_smallest.empty() || !request_spec.cut_largest.empty())
+                {
+                    std::string cut_bytes;
+                    std::vector<std::uint64_t> cut_offsets;
+                    for (const auto *keys : {&request_spec.cut_smallest, &request_spec.cut_largest})
+                        for (const auto &key : *keys)
+                        {
+                            cut_offsets.push_back(cut_bytes.size());
+                            cut_offsets.push_back(key.size());
+                            cut_bytes += key;
+                        }
+                    auto *d_cut_bytes = b_cut_bytes_.reserve(std::max<std::size_t>(1, cut_bytes.size()));
+                    auto *d_cut_offsets = b_cut_offsets_.reserve(cut_offsets.size());
+                    auto *h_cut_bytes = h_cut_bytes_.reserve(std::max<std::size_t>(1, cut_bytes.size()));
+                    auto *h_cut_offsets = h_cut_offsets_.reserve(cut_offsets.size());
+                    std::memcpy(h_cut_bytes, cut_bytes.data(), cut_bytes.size());
+                    std::memcpy(h_cut_offsets, cut_offsets.data(), cut_offsets.size() * sizeof(std::uint64_t));
+                    if (!cut_bytes.empty())
+                        cuda_ok(cudaMemcpyAsync(d_cut_bytes, h_cut_bytes, cut_bytes.size(), cudaMemcpyHostToDevice,
+                                                stream_),
+                                "upload cut keys");
+                    cuda_ok(cudaMemcpyAsync(d_cut_offsets, h_cut_offsets, cut_offsets.size() * sizeof(std::uint64_t),
+                                            cudaMemcpyHostToDevice, stream_),
+                            "upload cut offsets");
+                    const CutSpec cut{d_cut_bytes, d_cut_offsets,
+                                      static_cast<std::uint32_t>(request_spec.cut_smallest.size()),
+                                      static_cast<std::uint32_t>(request_spec.cut_largest.size())};
+                    d_forced = b_forced_.reserve(count);
+                    mark_cuts<<<grid(count, 256), 256, 0, stream_>>>(d_order, d_entries, d_keys, count, cut, d_forced);
+                    cuda_ok(cudaGetLastError(), "mark_cuts");
+                }
                 auto *d_start = b_start_.reserve(count);
                 const auto chunks = (count + spec.chunk - 1) / spec.chunk;
-                cut_blocks<<<grid(chunks, 64), 64, 0, stream_>>>(d_order, d_entries, d_shared, count, spec, d_start);
+                cut_blocks<<<grid(chunks, 64), 64, 0, stream_>>>(d_order, d_entries, d_shared, d_forced, count, spec,
+                                                                 d_start);
                 cuda_ok(cudaGetLastError(), "cut_blocks");
                 auto *d_block_of = b_block_of_.reserve(count);
                 inclusive_sum(d_start, d_block_of, count);
@@ -2629,12 +2731,12 @@ namespace lsm_lab
             DeviceArray<void *> b_destinations_;
             DeviceArray<nvcompStatus_t> b_statuses_;
             DeviceArray<unsigned int> b_ineligible_;
-            DeviceArray<unsigned char> b_range_bytes_, b_keep_;
-            DeviceArray<std::uint64_t> b_range_offsets_;
+            DeviceArray<unsigned char> b_range_bytes_, b_keep_, b_cut_bytes_, b_forced_;
+            DeviceArray<std::uint64_t> b_range_offsets_, b_cut_offsets_;
             DeviceArray<unsigned long long> b_deletion_counters_;
             DeviceArray<std::uint32_t> b_kept_order_;
-            HostArray<unsigned char> h_range_bytes_;
-            HostArray<std::uint64_t> h_range_offsets_;
+            HostArray<unsigned char> h_range_bytes_, h_cut_bytes_;
+            HostArray<std::uint64_t> h_range_offsets_, h_cut_offsets_;
             HostArray<unsigned long long> h_deletion_counters_;
             HostArray<std::uint32_t> h_sentinel_;
             HostArray<std::uint64_t> h_totals_;

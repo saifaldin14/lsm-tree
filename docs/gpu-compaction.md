@@ -58,7 +58,11 @@ The CUDA engine ([src/gpu/cuda_merge.cu](../src/gpu/cuda_merge.cu)):
 With Stage 3 output, `LsmProcessBuiltOutput` replaces
 `CompactionJob::ProcessKeyValue`. `CompactionOutputs::LsmAddBuiltBlocks` runs
 RocksDB's own file-cut decision (`ShouldStopBefore`, refactored to take a key)
-for every block and cuts files only between user keys. Each run of blocks that
+for every block and cuts files only between user keys. Because that decision is
+taken only at block starts, the job carries the smallest and largest keys of the
+files one level below the output (RocksDB's grandparents), and the builder also
+starts a block wherever such a boundary falls between two entries, so files are cut
+at the same grandparent boundaries as on the per-key path. Each run of blocks that
 stays in one file goes to `BlockBasedTableBuilder::LsmAddBuiltRun`, which writes
 every block's trailer (type byte, precomputed checksum plus the format-6 context
 modifier for its file offset) into its gap and appends the whole run with one
@@ -127,6 +131,7 @@ error fails the compaction as RocksDB would.
 | `LSM_CUDA_SYNC=auto\|spin\|blocking` | How host threads wait for the GPU; `blocking` is used in published runs. |
 | `LSM_MERGE_TRACE=1` | Prints per-phase timings of each merge to stderr. |
 | `LSM_DISABLE_BUILT_RUNS=1` | Adds built blocks one at a time instead of in runs. |
+| `LSM_ALIGNED_CUTS=0` | Builds blocks without forced starts at grandparent boundaries, so built output files can run up to one block past a boundary (behaviour before E12). |
 | `LSM_GPU_FULL_SORT=1` | Orders merged entries with a full merge sort instead of merging sorted runs. |
 | `LSM_DISABLE_GPU_FLUSH=1` | Keeps flush compression on the CPU (by default flushes use the output-only GPU path). |
 | `LSM_TRACE_PINNED=1` | Prints every pinned host allocation (time, size, duration) to stderr. |

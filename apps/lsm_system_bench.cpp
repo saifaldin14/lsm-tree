@@ -12,6 +12,7 @@
 // The whole process (foreground threads and RocksDB background threads) is
 // expected to be confined to a core budget by the caller (numactl).
 
+#include "lsm_lab/adaptive_l0.hpp"
 #include "lsm_lab/block_transform.hpp"
 #include "lsm_lab/db_options.hpp"
 #include "lsm_lab/process_accounting.hpp"
@@ -107,6 +108,9 @@ namespace
         bool use_direct_io = false;
         // Compaction shape (0 keeps RocksDB defaults).
         std::uint32_t l0_trigger = 0;
+        // Raise and lower the level-0 trigger with the database device's utilisation
+        // (lsm_lab::AdaptiveL0Trigger); no effect without a block device.
+        bool adaptive_l0 = false;
         std::uint32_t l0_slowdown = 0;
         std::uint32_t l0_stop = 0;
         std::string compaction_style = "level";
@@ -1205,6 +1209,12 @@ namespace
         });
 
         Json timeline = Json::array();
+        lsm_lab::AdaptiveL0Trigger::Settings adaptive_settings;
+        if (config.l0_trigger != 0)
+            adaptive_settings.base = static_cast<int>(config.l0_trigger);
+        lsm_lab::AdaptiveL0Trigger adaptive(adaptive_settings);
+        Json adaptive_changes = Json::array();
+        std::map<int, std::uint32_t> adaptive_seconds;
         std::uint64_t previous_ops = 0;
         std::uint64_t previous_stall = 0;
         CpuTimes cpu_start{}, cpu_end{};
@@ -1235,6 +1245,24 @@ namespace
             const auto current_sample = accounting.sample();
             const auto usage = lsm_lab::ProcessAccounting::delta(previous_sample, current_sample);
             previous_sample = current_sample;
+            if (config.adaptive_l0 && usage.contains("device") && usage.at("device").is_object())
+            {
+                const int before = adaptive.trigger();
+                const int after = adaptive.observe(usage.at("device").value("utilisation", 0.0));
+                if (after != before)
+                {
+                    Json change{{"second", second}, {"from", before}, {"to", after}};
+                    for (const auto &shard : dbs)
+                    {
+                        const auto status =
+                            shard->SetOptions({{"level0_file_num_compaction_trigger", std::to_string(after)}});
+                        if (!status.ok())
+                            change["error"] = status.ToString();
+                    }
+                    adaptive_changes.push_back(std::move(change));
+                }
+                ++adaptive_seconds[after];
+            }
             timeline.push_back({{"second", second},
                                 {"phase", second <= config.warmup_seconds ? "warmup" : "measurement"},
                                 {"ops", ops - previous_ops},
@@ -1246,6 +1274,7 @@ namespace
                                 {"immutable_memtables", summed("rocksdb.num-immutable-mem-table")},
                                 {"running_flushes", summed("rocksdb.num-running-flushes")},
                                 {"l0_files", summed_string("rocksdb.num-files-at-level0")},
+                                {"l0_trigger", config.adaptive_l0 ? Json(adaptive.trigger()) : Json(nullptr)},
                                 // Non-zero while RocksDB throttles writes (bytes/s); 1 while writes are stopped.
                                 {"delayed_write_rate", summed("rocksdb.actual-delayed-write-rate")},
                                 {"write_stopped", summed("rocksdb.is-write-stopped")},
@@ -1340,6 +1369,13 @@ namespace
                     {"write_amplification", user_bytes > 0 ? (delta.at("flush_write_bytes").get<double>() + delta.at("compact_write_bytes").get<double>()) / user_bytes : 0.0},
                     {"stall_fraction", delta.at("stall_micros").get<double>() / 1e6 / window_seconds / config.threads},
                     {"timeline", timeline},
+                    {"adaptive_l0", [&] {
+                         Json seconds = Json::object();
+                         for (const auto &[trigger, count] : adaptive_seconds)
+                             seconds[std::to_string(trigger)] = count;
+                         return Json{{"enabled", config.adaptive_l0}, {"changes", adaptive_changes},
+                                     {"seconds_at_trigger", seconds}};
+                     }()},
                     {"ingest_and_compact", [&] {
                          const double load_seconds = std::chrono::duration<double>(workers_end - started).count();
                          const double drain_seconds = std::chrono::duration<double>(drain_end - drain_started).count();
@@ -1598,6 +1634,8 @@ namespace
                 config.adaptive_yield = value() == "true";
             else if (name == "--verify")
                 config.verify = value() == "true";
+            else if (name == "--adaptive-l0")
+                config.adaptive_l0 = value() == "true";
             else if (name == "--seed")
                 config.seed = number();
             else
@@ -1667,6 +1705,7 @@ int main(int argc, char **argv)
                             {"rmw_percent", config.rmw_percent}, {"delete_percent", config.delete_percent},
                             {"distribution", config.distribution}, {"zipf_theta", config.zipf_theta},
                             {"use_direct_io", config.use_direct_io}, {"l0_trigger", config.l0_trigger},
+                            {"adaptive_l0", config.adaptive_l0},
                             {"l0_slowdown", config.l0_slowdown}, {"l0_stop", config.l0_stop},
                             {"compaction_style", config.compaction_style}, {"stats_all", config.stats_all},
                             {"level_multiplier", config.level_multiplier}, {"blob_min_bytes", config.blob_min_bytes},
