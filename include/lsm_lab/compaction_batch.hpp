@@ -1,5 +1,15 @@
 #pragma once
 
+// Identifies a block within a compaction session by RocksDB's block cache key for it, which is
+// unique per file and offset. The footer's base_context_checksum is not: RocksDB draws it from a
+// thread-local generator seeded by the thread id, so files written by threads that reuse an id
+// can share it.
+static CompactionBlockKey LsmCompactionBlockKey(const BlockBasedTable::Rep *rep, const BlockHandle &handle)
+{
+    const auto key = BlockBasedTable::GetCacheKey(rep->base_cache_key, handle).AsSlice();
+    return {DecodeFixed64(key.data()), DecodeFixed64(key.data() + 8)};
+}
+
 Status BlockBasedTableIterator::InitCompactionDecoded(std::string decoded)
 {
     auto allocation = AllocateBlock(decoded.size(), nullptr);
@@ -33,6 +43,7 @@ Status BlockBasedTableIterator::PrepareCompactionBlocks()
         index->SeekToFirst();
         std::vector<std::string> serialized;
         std::vector<CompactionBlockKey> keys;
+        std::vector<uint64_t> offsets;
         IOOptions io_options;
         auto status = rep->file->PrepareIOOptions(read_options_, io_options);
         if (!status.ok()) return status;
@@ -48,7 +59,8 @@ Status BlockBasedTableIterator::PrepareCompactionBlocks()
             if (!status.ok()) return status;
             if (read.size() != buffer.size()) return Status::Corruption("truncated prefetched compaction block");
             if (read.data() != buffer.data()) buffer.assign(read.data(), read.size());
-            keys.push_back({rep->footer.base_context_checksum(), handle.offset()});
+            keys.push_back(LsmCompactionBlockKey(rep, handle));
+            offsets.push_back(handle.offset());
             serialized.push_back(std::move(buffer));
             index->Next();
         }
@@ -59,7 +71,7 @@ Status BlockBasedTableIterator::PrepareCompactionBlocks()
         for (std::size_t block = 0; block < serialized.size(); ++block)
         {
             input.push_back({serialized[block],
-                ChecksumModifierForContext(rep->footer.base_context_checksum(), keys[block].block_offset)});
+                ChecksumModifierForContext(rep->footer.base_context_checksum(), offsets[block])});
         }
         return read_options_.compaction_block_session->Add(keys, input);
     }
@@ -85,8 +97,7 @@ Status BlockBasedTableIterator::InitCompactionBatch(const BlockHandle &current)
         if (read_options_.compaction_block_session)
         {
             std::string decoded;
-            if (read_options_.compaction_block_session->Take(
-                    {rep->footer.base_context_checksum(), current.offset()}, &decoded))
+            if (read_options_.compaction_block_session->Take(LsmCompactionBlockKey(rep, current), &decoded))
                 return InitCompactionDecoded(std::move(decoded));
         }
         if (rep->footer.format_version() != 6 || rep->footer.checksum_type() != kCRC32c ||

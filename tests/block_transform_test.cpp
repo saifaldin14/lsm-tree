@@ -2,6 +2,16 @@
 
 #include <gtest/gtest.h>
 #include <lz4.h>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <thread>
+#include <unistd.h>
+#include "rocksdb/db.h"
+#include "rocksdb/sst_file_writer.h"
+#include "rocksdb/table.h"
 #include "table/format.h"
 #include "util/coding.h"
 #include "util/crc32c.h"
@@ -256,5 +266,88 @@ namespace lsm_lab
             return backends;
         }
         INSTANTIATE_TEST_SUITE_P(AvailableBackends, BlockTransformTest, ::testing::ValuesIn(tested_backends()));
+
+        std::uint32_t footer_context(const std::string &path)
+        {
+            std::ifstream file(path, std::ios::binary);
+            file.seekg(-53, std::ios::end);
+            char footer[53];
+            file.read(footer, sizeof footer);
+            return rocksdb::DecodeFixed32(footer + 9);
+        }
+
+        // RocksDB draws an SST footer's base_context_checksum from a thread-local generator seeded by
+        // the thread id, so files written by threads that reuse an id share it. Compaction sessions
+        // must still tell their blocks apart: this compaction runs the CPU path (merged input off),
+        // where every input block passes through one session.
+        TEST(CompactionSessionTest, InputFilesSharingFooterContext)
+        {
+            namespace fs = std::filesystem;
+            const fs::path root = fs::temp_directory_path() / ("lsm-session-test-" + std::to_string(::getpid()));
+            fs::remove_all(root);
+            fs::create_directories(root);
+            auto transform = make_transform("cpu_batched");
+            rocksdb::Options options;
+            options.create_if_missing = true;
+            options.disable_auto_compactions = true;
+            options.compression = rocksdb::kLZ4Compression;
+            rocksdb::BlockBasedTableOptions table;
+            table.format_version = 6;
+            table.checksum = rocksdb::kCRC32c;
+            table.block_size = 1024;
+            table.compaction_block_transform = transform;
+            options.table_factory.reset(rocksdb::NewBlockBasedTableFactory(table));
+
+            constexpr int files = 4, keys = 2000;
+            std::vector<std::string> paths;
+            std::map<std::uint32_t, int> contexts;
+            for (int file = 0; file < files; ++file)
+            {
+                const auto path = (root / ("input" + std::to_string(file) + ".sst")).string();
+                std::thread writer([&] {
+                    rocksdb::SstFileWriter sst(rocksdb::EnvOptions(), options);
+                    EXPECT_TRUE(sst.Open(path).ok());
+                    for (int key = 0; key < keys; ++key)
+                    {
+                        char name[32];
+                        std::snprintf(name, sizeof name, "key%08d", key * files + file);
+                        EXPECT_TRUE(sst.Put(name, std::string(100, static_cast<char>('a' + file))).ok());
+                    }
+                    EXPECT_TRUE(sst.Finish().ok());
+                });
+                writer.join();
+                paths.push_back(path);
+                ++contexts[footer_context(path)];
+            }
+            if (contexts.size() == static_cast<std::size_t>(files))
+            {
+                fs::remove_all(root);
+                GTEST_SKIP() << "no two input files share a footer context on this platform";
+            }
+
+            std::unique_ptr<rocksdb::DB> db;
+            ASSERT_TRUE(rocksdb::DB::Open(options, (root / "db").string(), &db).ok());
+            for (const auto &path : paths)
+            {
+                const auto status = db->IngestExternalFile({path}, rocksdb::IngestExternalFileOptions());
+                ASSERT_TRUE(status.ok()) << status.ToString();
+            }
+            ::setenv("LSM_DISABLE_GPU_MERGE", "1", 1);
+            const auto sessions = transform->statistics().at("compaction_sessions").get<std::uint64_t>();
+            const auto status = db->CompactRange(rocksdb::CompactRangeOptions(), nullptr, nullptr);
+            ::unsetenv("LSM_DISABLE_GPU_MERGE");
+            ASSERT_TRUE(status.ok()) << status.ToString();
+            EXPECT_GT(transform->statistics().at("compaction_sessions").get<std::uint64_t>(), sessions);
+            for (int key = 0; key < keys * files; ++key)
+            {
+                char name[32];
+                std::snprintf(name, sizeof name, "key%08d", key);
+                std::string value;
+                ASSERT_TRUE(db->Get(rocksdb::ReadOptions(), name, &value).ok()) << name;
+                EXPECT_EQ(value, std::string(100, static_cast<char>('a' + key % files))) << name;
+            }
+            db.reset();
+            fs::remove_all(root);
+        }
     }
 }
