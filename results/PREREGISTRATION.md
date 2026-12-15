@@ -2303,6 +2303,17 @@ that fair scheduling did not bound light databases' tail latency over RDMA eithe
 **Smoke test** before block 0 with 1 M keys (not reported): both phases, one block, every database
 verified, malphite's database reaches the worker over RDMA.
 
+## Run queue for E13, E14, E9, E15 and E3 (recorded 2026-12-15, before any E14, E9, E15 or E3 trial)
+
+On malphite, in this order, one at a time (scripts in `rdma/queue/`): E13 (`e13_chain.sh`,
+started 15:12), E14 (`e14_chain.sh`), rebuild of `/tmp/sa29ali/lsm-e9` at 916b2a0 and the E9 gate
+rerun on pyke (`after_e13.sh`, `e9_rebuild.sh`), then `overnight.sh`: E9 only if
+`gates_ok.py` passes; E15; E3. Each smoke test (1 M keys, not reported) is checked by
+`smoke_ok.py` (every database exited normally and verified all keys, no CPU fallback, no guard
+event) before that experiment's reported runs start; if it fails, the experiment is not run.
+Drivers: `rdma_campaign.py` at ef11cdb (E13, E14) and 91ee0de (E9, E15, E3), copied to
+`/tmp/sa29ali/drivers/`. E2 runs after this queue.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
