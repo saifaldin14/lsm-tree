@@ -299,35 +299,66 @@ CPUs.
 \begin{figure*}[t]
   \centering
   \begin{tikzpicture}[
-      font=\footnotesize,
-      box/.style={draw, rounded corners=2pt, align=left, inner sep=5pt},
-      flow/.style={-{Stealth[length=4pt]}, semithick},
+      font=\footnotesize, >={Stealth[length=4pt]},
+      host/.style={draw=black!55, rounded corners=4pt, line width=0.6pt},
+      comp/.style={draw, rounded corners=2pt, fill=white, align=center, minimum height=0.95cm,
+                   inner sep=3pt, line width=0.5pt},
+      alt/.style={comp, dashed, draw=black!60, text=black!75},
+      stage/.style={draw, rounded corners=1.5pt, fill=white, align=center, minimum height=1.0cm,
+                    text width=1.02cm, inner sep=2pt, font=\scriptsize},
+      flow/.style={->, line width=0.8pt},
+      altflow/.style={->, dashed, line width=0.6pt, black!60},
+      num/.style={circle, fill=black!80, text=white, font=\scriptsize\bfseries, inner sep=0.9pt,
+                   minimum size=0.36cm},
+      title/.style={font=\footnotesize\bfseries, anchor=north west},
+      note/.style={font=\scriptsize, align=center, text=black!80},
     ]
-    \node[box,text width=3.7cm] (input) at (0,0)
-      {\textbf{RocksDB: prepare input}\\
-       Read blocks; attach bounds, snapshots and output options.};
-    \node[box,text width=3.7cm] (output) at (0,-2.65)
-      {\textbf{RocksDB: finish SSTs}\\
-       Cut files, finalize trailers, write metadata and install files.};
-    \node[box,text width=4.1cm] (service) at (5.55,.25)
-      {\textbf{Shared: worker host}\\
-       Receive via shared memory, TCP or RDMA; queue and admit by estimated GPU memory.};
-    \node[box,text width=4.1cm] (direct) at (5.55,-1.45)
-      {\textbf{Direct: database host}\\
-       Call the CUDA pipeline in process.};
-    \node[box,text width=4.15cm] (gpu) at (11.15,-.6)
-      {\textbf{GPU: common CUDA pipeline}\\
-       Verify and decode input; merge and prune versions; build, compress and checksum
-       output blocks; hash keys.};
-    \draw[flow] (input.east) -- ++(.5,0) |- (direct.west);
-    \draw[flow] (input.east) -- ++(.5,0) |- (service.west);
-    \draw[flow] (service.east) -- ++(.5,0) |- ([yshift=7pt]gpu.west);
-    \draw[flow] (direct.east) -- ++(.5,0) |- ([yshift=-7pt]gpu.west);
-    \draw[flow] (gpu.south) |- node[pos=.73,below]
-      {Output blocks, boundary keys and filter hashes} (output.east);
+    % ---------------- database host ----------------
+    \fill[blue!7, host] (0,0) rectangle (6.1,5.35);
+    \node[title] at (0.1,5.3) {Database host};
+    \node[note, anchor=north east] at (6.0,5.3) {$N$ RocksDB processes};
+    \node[comp, text width=2.35cm] (job) at (1.55,4.05) {Compaction job\\[-1pt]{\scriptsize L0$\to$L1 subcompaction}};
+    \node[comp, text width=2.35cm] (hook) at (4.5,4.05) {Block-transform hook\\[-1pt]{\scriptsize read input blocks}};
+    \node[alt, text width=2.35cm] (fallback) at (1.55,2.55) {CPU fallback\\[-1pt]{\scriptsize RocksDB's compaction}};
+    \node[alt, text width=2.35cm] (direct) at (4.5,2.55) {Direct offload\\[-1pt]{\scriptsize same pipeline, in process}};
+    \node[comp, text width=2.35cm] (builder) at (4.5,1.2) {SST builder\\[-1pt]{\scriptsize cut files, index, filter}};
+    \node[comp, text width=2.35cm, fill=black!4] (files) at (1.55,1.2) {SST files, MANIFEST\\[-1pt]{\scriptsize owned by RocksDB}};
+    \draw[flow] (job) -- node[num, above=1pt] {1} (hook);
+    \draw[altflow] (hook) -- node[note, right, pos=0.45] {or} (direct);
+    \draw[altflow] (direct) -- (builder);
+    \draw[altflow] (job) -- node[note, fill=blue!7, inner sep=1pt] {worker failed} (fallback);
+    \draw[altflow] (fallback) -- (files);
+    \draw[flow] (builder) -- node[num, above=1pt] {6} (files);
+    % ---------------- transport ----------------
+    \fill[black!5, rounded corners=3pt] (6.4,0) rectangle (8.75,5.35);
+    \node[note, font=\scriptsize\bfseries] at (7.575,5.05) {Transport};
+    \node[note] at (7.575,2.75) {\texttt{rdma://}\\RDMA WRITE push\\[3pt]\texttt{unix://}\\shared memory\\[3pt]\texttt{tcp://}};
+    % ---------------- worker host ----------------
+    \fill[orange!9, host] (9.05,0) rectangle (17.8,5.35);
+    \node[title] at (9.15,5.3) {Worker host};
+    \node[note, anchor=north east] at (17.7,5.3) {stateless; one process, one CUDA context};
+    \node[comp, text width=1.75cm] (conn) at (10.3,4.05) {Connections\\[-1pt]{\scriptsize one per database}};
+    \node[comp, text width=2.1cm] (queue) at (12.95,4.05) {Fair queue\\[-1pt]{\scriptsize charged by input bytes}};
+    \node[comp, text width=2.25cm] (admit) at (15.95,4.05) {Memory admission\\[-1pt]{\scriptsize estimate fits budget}};
+    \draw[flow] (conn) -- (queue);
+    \draw[flow] (queue) -- node[num, above=1pt] {3} (admit);
+    % GPU
+    \fill[green!10, draw=black!55, rounded corners=3pt, line width=0.5pt] (9.25,0.75) rectangle (17.6,2.75);
+    \node[title, font=\scriptsize\bfseries] at (9.32,2.7) {GPU: $K$ engines (CUDA streams)};
+    \node[stage] (s1) at (9.99,1.55) {Verify\\CRC32C};
+    \node[stage, right=0.16cm of s1] (s2) {Decode\\LZ4/ZSTD};
+    \node[stage, right=0.16cm of s2] (s3) {Merge\\sorted runs};
+    \node[stage, right=0.16cm of s3] (s4) {Drop hidden\\versions};
+    \node[stage, right=0.16cm of s4] (s5) {Build\\blocks};
+    \node[stage, right=0.16cm of s5] (s6) {Compress,\\checksum,\\hash keys};
+    \foreach \a/\b in {s1/s2,s2/s3,s3/s4,s4/s5,s5/s6} \draw[->, line width=0.6pt] (\a) -- (\b);
+    \draw[flow] (admit.south) -- node[num, right=2pt] {4} (admit.south |- 17.6,2.75);
+    % ---------------- request and reply ----------------
+    \draw[flow] (hook.east) -- node[note, above, pos=0.5, text width=2.5cm] {input blocks, key range,\\snapshots, table options} node[num, below=2pt, pos=0.5] {2} (conn.west);
+    \draw[flow] (s6.south) -- ++(0,-0.72) -| node[pos=0.37, note, above, text width=2.2cm] {output blocks, first and last keys, filter hashes} node[num, pos=0.37, below=2pt] {5} (builder.south);
   \end{tikzpicture}
-  \caption{One subcompaction through the offload path.}
-  \Description{Flow diagram: RocksDB prepares input blocks, sends them either to the shared worker or to the in-process pipeline, the GPU builds output blocks, and RocksDB finishes and installs SSTs.}
+  \caption{Architecture and the path of one subcompaction.}
+  \Description{Architecture diagram. On the database host, a RocksDB compaction job passes input blocks to a block-transform hook, which sends them over a transport (RDMA, shared memory or TCP) to the worker host. There, requests pass through per-database connections, a fair queue and memory admission into the GPU, where K engines verify, decode, merge, drop hidden versions, build, compress and checksum blocks. Output blocks return to the database host's SST builder, which writes and installs SST files. Dashed paths show the CPU fallback and direct offload in process.}
   \label{fig:design}
 \end{figure*}
 
@@ -348,8 +379,9 @@ We follow one request through the system. One of eight four-core databases on a
 database host runs an L0-to-L1 subcompaction of LZ4-compressed blocks. RocksDB reads
 the overlapping input blocks, sends them to the worker over RDMA, and receives
 compressed output blocks that it assembles into SSTs and installs.
-Figure~\ref{fig:design} traces this request, alongside \emph{direct offload}, which
-calls the same pipeline inside the database process and serves as a control.
+Figure~\ref{fig:design} traces this request in six steps, alongside \emph{direct
+offload}, which calls the same pipeline inside the database process and serves as a
+control, and the CPU fallback used when the worker fails.
 
 \subsection{The Shared Worker}
 \label{sec:worker}
