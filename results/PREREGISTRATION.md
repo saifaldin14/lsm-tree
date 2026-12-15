@@ -1411,6 +1411,17 @@ Hypotheses (medians over blocks, `service` against `local`):
 
 `stock` against `local` shows what the required settings cost; it is reported, not tested.
 
+**Rebuild, recorded 2026-12-15 before any E2 trial.** The worker's job format changed after the
+Kvrocks binary was built (E12's cut keys, format version 4), and the E4 session-key fix changed
+`compaction_batch.hpp`, so Kvrocks was rebuilt on jax against our sources at 916b2a0, with the
+patched RocksDB tree's copies of our headers refreshed from the same commit (the engine patch
+script is unchanged since 240740c). The hook gains one line (`merge_rocksdb.cpp` in Kvrocks'
+`lsm_blocks` list, which `block_transform.cpp` now needs). sha256: diff `36bfbd6d…`
+(`results/e2/kvrocks-lsm-hook.diff`), binary `41965a89…`. On pyke the new binary is
+`/tmp/sa29ali/e2/bin/kvrocks`; the earlier one is kept as `bin/kvrocks-240740c`. The service runs
+`build/e-cuda` in `/tmp/sa29ali/lsm-e` (2082c1a, the same job format). A smoke test (not reported)
+precedes block 0.
+
 ### A dataset much larger than the cache, on NVMe, E3 (registered 2026-11-26, before any E3 run)
 
 The headline keeps the data in memory, and the earlier NVMe runs (`data/malphite-nvme`) had

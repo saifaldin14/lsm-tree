@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index b074b52..a2487eb 100644
+index b074b52..e81c5dd 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -225,6 +225,24 @@ list(APPEND EXTERNAL_LIBS pegtl)
@@ -11,7 +11,7 @@ index b074b52..a2487eb 100644
 +set(LSM_LAB_NLOHMANN_INCLUDE "" CACHE PATH "directory containing nlohmann/json.hpp (>= 3.11)")
 +if(LSM_LAB_DIR)
 +  add_library(lsm_blocks STATIC
-+    ${LSM_LAB_DIR}/src/gpu/block_transform.cpp ${LSM_LAB_DIR}/src/gpu/merge_cpu.cpp
++    ${LSM_LAB_DIR}/src/gpu/block_transform.cpp ${LSM_LAB_DIR}/src/gpu/merge_cpu.cpp ${LSM_LAB_DIR}/src/gpu/merge_rocksdb.cpp
 +    ${LSM_LAB_DIR}/src/gpu/merge_scheduler.cpp ${LSM_LAB_DIR}/src/remote/remote_merge.cpp
 +    ${LSM_LAB_DIR}/src/remote/replication.cpp ${LSM_LAB_DIR}/src/remote/transport.cpp
 +    ${LSM_LAB_DIR}/src/remote/transport_tcp.cpp ${LSM_LAB_DIR}/src/remote/transport_unix.cpp
