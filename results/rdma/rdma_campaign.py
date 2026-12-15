@@ -473,6 +473,9 @@ R9_FLAGS = {
                "background-jobs": 4, "batch-size": 100, "disable-wal": True, "allow-fallocate": False},
     "service": {"threads": 8, "subcompactions": 4, "pipelined-write": False, "adaptive-yield": False,
                 "background-jobs": 4, "batch-size": 100, "disable-wal": True, "allow-fallocate": False},
+    # E13: native RocksDB on 8 cores per database, its tuned 8-core settings (configs/system/v3-headline.json).
+    "native-8core": {"threads": 16, "subcompactions": 8, "pipelined-write": False, "adaptive-yield": False,
+                     "background-jobs": 8, "batch-size": 100, "disable-wal": True, "allow-fallocate": False},
 }
 
 # E12 service arms (PREREGISTRATION.md): client environment and extra benchmark flags of each.
@@ -508,12 +511,13 @@ def database_copy_lines(scratch: str, golden: str, n: int, min_free_gb: int = 0)
 
 
 def database_run_lines(cluster: Cluster, scratch: str, n: int, env: str, mode: str, options: str, records: int,
-                       seconds: tuple[int, int], min_free_gb: int = 0) -> list[str]:
+                       seconds: tuple[int, int], min_free_gb: int = 0, slots_key: str = "db_slots") -> list[str]:
     """Shell lines that run N databases at once on the client's db_slots, wait for them, print each one's
     exit code, JSON result and last error output, and delete the copies. With min_free_gb > 0, a guard
     checks the free space of the scratch file system every 10 s and stops the databases (printing
-    "guard abort") if it falls below that many GiB (E10)."""
-    slots = cluster.config["client"]["db_slots"]
+    "guard abort") if it falls below that many GiB (E10). slots_key names the client's slot list
+    ("db_slots_8" for E13's 8-core databases)."""
+    slots = cluster.config["client"][slots_key]
     lines = [f"set -u; D={shlex.quote(f'{scratch}/r9')}", ": > $D/pids; SUBS=''"]
     for index in range(n):
         cores, node = slots[index]
@@ -561,7 +565,8 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                   native_counts: list[int] | None = None, server_env: str = "", client_env: str = "",
                   rates: list[int] | None = None, service_only_rates: list[int] | None = None,
                   db_scratch: str | None = None, wal: bool = False, l0_triggers: list[int] | None = None,
-                  min_free_gb: int = 0, arms: list[str] | None = None) -> None:
+                  min_free_gb: int = 0, arms: list[str] | None = None,
+                  native8_counts: list[int] | None = None) -> None:
     """Several databases on the client machine sharing one remote GPU compaction server over RDMA
     (PREREGISTRATION.md, GPU multiplexing, M2; capacity curve, M5). The client's "db_slots" lists
     [cores, node] for each database in order; the server is restarted for every trial. With
@@ -573,7 +578,8 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
     instead of the configured scratch; wal keeps the write-ahead log on (no sync per write);
     l0_triggers adds a service-fair arm per level-0 trigger (design "service-fair-l0-T"); min_free_gb
     refuses or stops a trial when the scratch file system has less free space. arms adds the named
-    E12 service arms (R9_ARMS)."""
+    E12 service arms (R9_ARMS). native8_counts adds native RocksDB on 8 cores per database at those
+    counts (design "native-8core", E13; the client's "db_slots_8"); service-only rates apply to it too."""
     c, g = cluster.config["client"], cluster.config["gpu"]
     gpu_build = g.get("build", cluster.build)
     scratch = db_scratch or cluster.config["scratch"]
@@ -593,6 +599,7 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
     for repetition in range(1, repetitions + 1):
         base = [(design, n) for n in counts for design in services]
         base += [("native", n) for n in (native_counts or sorted({counts[0], counts[-1]}))]
+        base += [("native-8core", n) for n in (native8_counts or [])]
         if rates:
             order = [(d, n, r) for d, n in base for r in rates]
             order += [(d, n, r) for d, n in base if d != "native" for r in (service_only_rates or [])]
@@ -604,17 +611,17 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                 continue
             record = {"experiment": "r9", "repetition": repetition, "design": design, "instances": n,
                       "rate": rate, "wal": wal, "db_scratch": db_scratch,
-                      "engines": engines if design != "native" else None,
-                      "server_env": server_env if design != "native" else None,
-                      "client_env": client_env if design != "native" else None,
+                      "engines": engines if not design.startswith("native") else None,
+                      "server_env": server_env if not design.startswith("native") else None,
+                      "client_env": client_env if not design.startswith("native") else None,
                       "load_before": {"client": cluster.load(c["host"]), "gpu": cluster.load(g["host"])}}
             server = None
             sampler = None
             log = "/tmp/lsm-r9-server.log"
             sampler_log = "/tmp/lsm-r9-gpu.csv"
             try:
-                env, mode, flags = "", "native_cpu", R9_FLAGS["native"]
-                if design != "native":
+                env, mode, flags = "", "native_cpu", R9_FLAGS["native-8core" if design == "native-8core" else "native"]
+                if not design.startswith("native"):
                     policy = design.split("-")[1]
                     server = cluster.start(g["host"], f"{GPU_SERVER_ENV} {server_env} LSM_SCHEDULER_LOG=1 {pin(g)} {gpu_build}/"
                                                       f"lsm_compaction_server --listen rdma://{g['rdma_address']}:0 "
@@ -637,7 +644,8 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                 record["flags"] = flags
                 options = " ".join(f"--{k} {str(v).lower() if isinstance(v, bool) else v}" for k, v in flags.items())
                 copy = database_copy_lines(scratch, golden, n, min_free_gb)
-                lines = database_run_lines(cluster, scratch, n, env, mode, options, records, seconds, min_free_gb)
+                lines = database_run_lines(cluster, scratch, n, env, mode, options, records, seconds, min_free_gb,
+                                           "db_slots_8" if design == "native-8core" else "db_slots")
                 # With the free-space guard (E10), a refused or stopped trial is recorded, not raised.
                 guarded = min_free_gb > 0
                 if gpu_telemetry and server:
@@ -881,6 +889,7 @@ def main() -> int:
     parser.add_argument("--min-free-gb", type=int, default=0,
                         help="r9: refuse or stop a trial below this many GiB free in the scratch file system (E10)")
     parser.add_argument("--arms", help=f"r9: comma-separated E12 service arms ({', '.join(R9_ARMS)})")
+    parser.add_argument("--native8-counts", help="r9: database counts for native RocksDB on 8 cores each (E13)")
     arguments = parser.parse_args()
     cluster = Cluster(json.loads(arguments.hosts.read_text()))
     arguments.out.mkdir(parents=True, exist_ok=True)
@@ -901,7 +910,8 @@ def main() -> int:
                       [int(r) for r in arguments.service_only_rates.split(",")] if arguments.service_only_rates else None,
                       arguments.db_scratch, arguments.wal,
                       [int(t) for t in arguments.l0_triggers.split(",")] if arguments.l0_triggers else None,
-                      arguments.min_free_gb, arguments.arms.split(",") if arguments.arms else None)
+                      arguments.min_free_gb, arguments.arms.split(",") if arguments.arms else None,
+                      [int(n) for n in arguments.native8_counts.split(",")] if arguments.native8_counts else None)
     elif arguments.experiment == "r10":
         experiment_r10(cluster, arguments.out, arguments.repetitions or 3, arguments.records,
                        (arguments.warmup_seconds, arguments.duration_seconds), arguments.instances,

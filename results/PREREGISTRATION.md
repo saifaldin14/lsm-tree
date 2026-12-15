@@ -2084,6 +2084,88 @@ at 2082c1a. Medians over blocks, N = 4:
   without the changes, 4.01 native) and kept the drive 59% busy (84% without the changes, 69%
   native).
 
+## Native RocksDB at equal cost, E13 (registered 2026-12-15, before any E13 run)
+
+Every sharing comparison so far gives native RocksDB the same four cores as each shared
+database. At Equation 1's prices, a shared database at N = 8 costs its 4 cores ($0.357/h) plus
+an eighth of the GPU and the worker's 4 cores ($3.363/h / 8 = $0.420/h), $0.777/h in total, the
+price of 8.7 cores. E13 gives native RocksDB 8 cores per database, close to that price, and asks
+whether sharing still wins on throughput, cost per write and latency.
+
+- **Native on 8 cores** (design `native-8core`): its tuned 8-core settings from the v3 search
+  (`configs/system/v3-headline.json`: 16 threads, 8 subcompactions, 8 background jobs, batches of
+  100, adaptive yield off, pipelined writes off), in 8-core slots on pyke alternating NUMA nodes
+  (0-7, 24-31, 8-15, 32-39, 16-23, 40-47; physical cores only). pyke has 48 physical cores, so
+  `native-8core` runs at N = 4 and 6, not 8. Driver option `--native8-counts` (this commit; off by
+  default); hosts files `rdma-hosts-m5n8.json` and `rdma-hosts-e8.json` copy `rdma-hosts-m5n.json`
+  and `rdma-hosts-e.json` and add the 8-core slot list.
+- **E13a, in memory, closed loop** (M5's hosts, builds, environment and settings: 50 M keys, LZ4,
+  WAL off, 30 s plus 120 s, drain, every key verified; `rdma-hosts-m5n8.json`): `native` (4
+  cores), `native-8core` and `service-fair` (K = 4, 4 cores) at N = 4 and 6, all in the same
+  blocks (3 blocks, arms and N shuffled, seed 2600 + block).
+- **E13b, in memory, fixed load** (as E13a, 60 s plus 180 s, latency from each write's scheduled
+  time, as E11): N = 6; `native`, `native-8core` and `service-fair` at 200k, 280k and 360k
+  writes/s per database, and `native-8core` and `service-fair` at 560k (3 blocks, seed 2700 +
+  block).
+- **E13c, durable** (E12's setup exactly: pyke's system NVMe, WAL on, 20 M keys, 60 s plus 300 s,
+  15 GB guard, builds at 2082c1a; `rdma-hosts-e8.json`): N = 4, closed loop; `native`,
+  `native-8core` and `service-fair-adaptive-cuts` (3 blocks, seed 2800 + block).
+- **Cost** by Equation 1: a native database is charged its cores (4 or 8); a shared database its
+  4 cores plus 1/N of the GPU and the worker's 4 cores.
+- **Reported** with E10's and M5's definitions (`multiplex/analyze_e13.py`): drain-inclusive and
+  window writes/s per database, client CPU per write, cost per billion writes, slowest p99 and
+  p99.9, longest drain, CPU fallbacks, verification; fixed load also schedule lag and achieved
+  rate.
+
+Hypotheses (medians over blocks):
+
+- **Y-E13a (throughput):** in memory at N = 6, `service-fair`'s drain-inclusive writes/s per
+  database is at least `native-8core`'s.
+- **Y-E13b (cost):** in memory at N = 6, `service-fair`'s cost per billion writes is at most
+  `native-8core`'s.
+- **Y-E13c (latency):** in memory at N = 6 and 360k writes/s per database, `service-fair`'s
+  slowest p99.9 is at most 0.5x `native-8core`'s.
+- **Y-E13d (durable cost):** on the drive at N = 4, `service-fair-adaptive-cuts`' cost per billion
+  writes is at most `native-8core`'s.
+- **Prediction, not evidence:** at N = 6 a shared database costs $0.918/h against $0.714/h for 8
+  native cores, so Y-E13b needs the shared worker to write at least 1.29x as fast; M5's 816k
+  against tuned 8-core native's earlier single-database peak (837k on the A6000 host) suggests it
+  will not. On the drive at N = 4 ($1.198/h against $0.714/h) the shared worker would need 1.68x,
+  so Y-E13d is expected to fail.
+
+**Decision rule.** Reported whatever the outcome. If Y-E13a or Y-E13b fails, the paper no longer
+argues that sharing gives "close to the same cost per write"; it states the measured costs and
+argues from client CPU and latency. If Y-E13c fails, the fixed-load latency claim is limited to
+equal cores, not equal cost. If Y-E13d fails, the paper states that on a drive the shared worker
+costs more per write than 8-core native RocksDB.
+
+## Sharing on durable storage with the fixed code at 1 and 2 databases, E14 (registered 2026-12-15, before any E14 run)
+
+E12 measured the fixed code (aligned file cuts and the adaptive trigger) only at N = 4. E14 adds
+N = 1 and 2 so the paper can show a durable-storage curve on one code version, and rechecks the
+in-memory headline on the current code.
+
+- **E14a, durable:** E12's setup exactly (pyke's system NVMe, builds at 2082c1a, 20 M keys, WAL
+  on, 60 s plus 300 s, 15 GB guard, `rdma-hosts-e.json`), N in {1, 2}. Closed loop: `native`,
+  `service-fair-adaptive-cuts`, `service-fair-l0-16` (3 blocks, N and arms shuffled, seed 2900 +
+  block). Fixed load at E10's frozen rates (382k at N = 1, 366k at N = 2, one invocation per N,
+  seed 3000 + block): `native`, `service-fair-adaptive-cuts`.
+- **E14b, in memory, current code:** M5's settings at N = 8, `service-fair` (K = 4) and `native`,
+  3 blocks (seed 3100 + block), with the builds at 2082c1a (`rdma-hosts-e.json`, its existing
+  50 M-key golden database in `/dev/shm/sa29ali`), against M5's N = 8 result on the November
+  builds.
+- **Reported** as E10/E12 (`multiplex/analyze_e14.py`).
+
+Hypotheses (medians over blocks):
+
+- **Y-E14a:** on the drive, closed-loop drain-inclusive writes/s per database of
+  `service-fair-adaptive-cuts` is at least 1.2x native's at N = 1 and at least 1.0x at N = 2.
+- **Y-E14b:** in memory at N = 8, the current code's drain-inclusive shared/native ratio is within
+  5% of M5's 1.99x.
+
+**Decision rule.** Reported whatever the outcome. The paper's durable-storage curve uses E14a and
+E12. If Y-E14b fails, the in-memory headline is restated with the current code's numbers.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
