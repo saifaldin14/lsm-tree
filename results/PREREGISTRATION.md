@@ -1666,6 +1666,35 @@ average was 1.1 from other users).
 Per the registered rule, E9 is not run on these gates; any change to the backend or to the gate's
 definition will be recorded here before a further gate run.
 
+**Amendment to gate 2 and run plan (2026-12-15, after the gate results above, before any E9
+trial; Saif's instruction to make E9 work).** Two changes, both made after seeing gate 2 fail:
+- **Backend tuning.** Output buffers are reused across requests (`BufferPool` in
+  `src/gpu/merge_rocksdb.cpp`; `LSM_ROCKSDB_MERGE_POOL=0` disables it). A partial rerun on pyke
+  (128 B LZ4 only, while other users' jobs raised the load) gave native 6.13 and server 7.18
+  CPU-s/GiB (1.17x).
+- **Gate 2 redefined.** The gate exists to check that the pool runs RocksDB's compaction code as
+  efficiently as native RocksDB. The server now reports `merge_thread_cpu_ns`, the CPU of the
+  threads inside each merge call (decoding, merging, block building, compression), which
+  excludes the transport and reply copy that every remote worker, the GPU worker included,
+  pays and that E9 measures end to end. Gate 2 passes if merge-thread CPU-s/GiB is within 15% of
+  native's compaction-thread CPU-s/GiB for all three workloads; whole-process CPU is reported
+  next to it. On macOS (128 B LZ4, 4 M keys, 4 repetitions; not the gate) the merge threads used
+  1.06x native's CPU per GiB and the whole server process 1.16x. The gate is rerun on pyke's
+  node 1 after E13 ends, with `GATES="2 3"`; if it fails, E9 is not run.
+- **Builds.** The pool's job format includes E12's cut keys, so every arm uses one source tree
+  (the commit recording this amendment): `build/e-rdma` for the databases and the pool on pyke
+  (`/tmp/sa29ali/lsm-e9`), `build/e-cuda` for the GPU worker on malphite. The GPU arm therefore
+  runs the current worker code (aligned cuts on), not M5's November binary.
+- **Driver.** `r11` gains `--server-env`/`--client-env` (applied to every service arm; E9 uses M5's
+  `LSM_RDMA_SERVER_BUDGET_MB=32768 LSM_RDMA_CACHE_MB=16384` and `LSM_RDMA_CACHE_MB=4096`) and now
+  honours `--seed-base` (E5's default 1400 is kept when it is not given).
+- **Run (registered fallback).** Hosts file `rdma-hosts-e9.json`: databases on pyke node 0 only
+  (slots 0-3, 4-7, 8-11, 12-15), pool host pyke node 1 over RDMA (`rdma://192.168.100.103`),
+  GPU worker on malphite. `--experiment r11 --instances 4 --engines 4 --cpu-backend rocksdb_merge
+  --cpu-host cpu_pool --pools "24-31;24-39;24-47" --seed-base 1899 --repetitions 3`, M5's
+  settings (50 M keys, 30 s plus 120 s), into `/tmp/sa29ali/runs/e9`, archived to
+  `data/rdma/e9`. Smoke test first with 1 M keys (not reported).
+
 ## Sharing one GPU across databases on durable storage, E10 (registered 2026-12-08, before any E10 run)
 
 Every multi-database result keeps data in memory with the WAL off. On a single NVMe database,

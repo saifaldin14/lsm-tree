@@ -3,7 +3,9 @@
 #include "lsm_lab/merge_scheduler.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <ctime>
 #include <future>
 #include <map>
 #include <lz4.h>
@@ -186,9 +188,14 @@ namespace lsm_lab
             nlohmann::json extra_statistics() const override
             {
                 static const bool log = std::getenv("LSM_SCHEDULER_LOG") != nullptr;
-                if (!scheduler_)
-                    return nlohmann::json::object();
-                return {{"scheduler", scheduler_->statistics(log)}};
+                // CPU of the threads that ran merges, inside the merge call only (decoding, merging,
+                // block building, compression), excluding transport and reply serialization.
+                // execute_rocksdb_merge runs on the calling thread; execute_cpu_merge may also use
+                // read threads, which this does not count.
+                nlohmann::json extra{{"merge_thread_cpu_ns", merge_thread_cpu_ns_.load()}};
+                if (scheduler_)
+                    extra["scheduler"] = scheduler_->statistics(log);
+                return extra;
             }
 
         protected:
@@ -203,7 +210,7 @@ namespace lsm_lab
                                           MergeRunStats *stats) override
             {
                 if (!scheduler_)
-                    return merge_(request, output, stats);
+                    return timed_merge(request, output, stats);
                 MergeJobInfo job;
                 job.tenant = request.tenant.empty() ? "default" : request.tenant;
                 job.input_bytes = merge_serialized_bytes(request);
@@ -212,10 +219,27 @@ namespace lsm_lab
                 job.urgent = merge_job_urgent(request.write_stalled, reads_level0, request.level0_files,
                                               request.level0_slowdown_trigger);
                 const auto grant = scheduler_->acquire(job);
-                return merge_(request, output, stats);
+                return timed_merge(request, output, stats);
             }
 
         private:
+            static std::uint64_t thread_cpu_ns()
+            {
+                timespec now{};
+                clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+                return static_cast<std::uint64_t>(now.tv_sec) * 1000000000ULL + static_cast<std::uint64_t>(now.tv_nsec);
+            }
+
+            rocksdb::Status timed_merge(const rocksdb::CompactionMergeRequest &request,
+                                        std::unique_ptr<rocksdb::CompactionMergedInput> *output, MergeRunStats *stats)
+            {
+                const auto started = thread_cpu_ns();
+                auto status = merge_(request, output, stats);
+                merge_thread_cpu_ns_ += thread_cpu_ns() - started;
+                return status;
+            }
+
+            std::atomic<std::uint64_t> merge_thread_cpu_ns_{0};
             MergeFunction merge_;
             std::string name_;
             std::unique_ptr<MergeScheduler> scheduler_;

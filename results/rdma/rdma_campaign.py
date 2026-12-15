@@ -902,11 +902,13 @@ def experiment_r10(cluster: Cluster, out: Path, repetitions: int, records: int, 
 
 def experiment_r11(cluster: Cluster, out: Path, repetitions: int, records: int, seconds: tuple[int, int], n: int,
                    engines: int, pools: list[str], seed_base: int = 1400, transport: str = "rdma",
-                   cpu_pool_host: dict | None = None, cpu_backend: str = "cpu_merge") -> None:
+                   cpu_pool_host: dict | None = None, cpu_backend: str = "cpu_merge", server_env: str = "",
+                   client_env: str = "") -> None:
     """Compare native RocksDB, a shared GPU, and CPU worker pools for N databases.
 
     cpu_backend selects the pool's server backend: cpu_merge (reference merge, E5) or rocksdb_merge
-    (RocksDB's own compaction code, E9).
+    (RocksDB's own compaction code, E9). server_env and client_env are added to every service arm's
+    server and databases (E9 uses M5's).
 
     CPU workers may run on a separate host. The request transport can be RDMA
     or TCP; CPU-pool trials wait for their selected worker cores to be free.
@@ -951,17 +953,18 @@ def experiment_r11(cluster: Cluster, out: Path, repetitions: int, records: int, 
             try:
                 env, mode, flags = "", "native_cpu", R9_FLAGS["native"]
                 if backend:
-                    server_env = GPU_SERVER_ENV if backend == "cuda_merge" else GPU_ENV
+                    base_env = GPU_SERVER_ENV if backend == "cuda_merge" else GPU_ENV
                     address = service_host["rdma_address"] if transport == "rdma" else service_host["address"]
-                    server = cluster.start(service_host["host"], f"{server_env} LSM_SCHEDULER_LOG=1 "
+                    server = cluster.start(service_host["host"], f"{base_env} {server_env} LSM_SCHEDULER_LOG=1 "
                                                       f"numactl --physcpubind={cores} --membind={service_node} "
                                                       f"{service_build}/lsm_compaction_server "
                                                       f"--listen {transport}://{address}:0 --backend {backend} "
                                                       f"--engines {slots} --scheduler fair", log)
                     push = "LSM_RDMA_PUSH=1 " if transport == "rdma" else ""
-                    env = f"{push}LSM_REMOTE_ENDPOINT={server[1]} LSM_REMOTE_CONNECTIONS=4"
+                    env = f"{push}LSM_REMOTE_ENDPOINT={server[1]} LSM_REMOTE_CONNECTIONS=4 {client_env}"
                     mode, flags = "remote_merge", R9_FLAGS["service"]
                     record["server_cpu_before"] = cluster.cpu_seconds(service_host["host"], server[0])
+                    record["server_env"], record["client_env"] = server_env, client_env
                 options = " ".join(f"--{k} {str(v).lower() if isinstance(v, bool) else v}" for k, v in flags.items())
                 lines = database_copy_lines(scratch, golden, n) + \
                     database_run_lines(cluster, scratch, n, env, mode, options, records, seconds)[1:]
@@ -1058,7 +1061,10 @@ def main() -> int:
         experiment_r11(cluster, arguments.out, arguments.repetitions or 3, arguments.records,
                        (arguments.warmup_seconds, arguments.duration_seconds), arguments.instances,
                        arguments.engines, arguments.pools.split(";"), transport=arguments.transport,
-                       cpu_pool_host=cpu_pool_host, cpu_backend=arguments.cpu_backend)
+                       cpu_pool_host=cpu_pool_host, cpu_backend=arguments.cpu_backend,
+                       server_env=arguments.server_env, client_env=arguments.client_env,
+                       # --seed-base's default (900) is r9's; r11 keeps its own default 1400 (E5).
+                       seed_base=arguments.seed_base if arguments.seed_base != 900 else 1400)
     elif arguments.experiment == "r8":
         experiment_r8(cluster, arguments.out, arguments.repetitions or 3, arguments.records,
                       (arguments.warmup_seconds, arguments.duration_seconds),

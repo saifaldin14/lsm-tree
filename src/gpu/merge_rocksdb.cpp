@@ -29,8 +29,10 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -422,6 +424,57 @@ namespace lsm_lab
             std::vector<std::uint64_t> hashes;
         };
 
+        // Output buffers are reused across requests: a fresh multi-hundred-MiB reservation per
+        // request costs page faults and kernel page clearing on every job. A released buffer keeps
+        // its capacity; at most kPooledBuffers are kept (LSM_ROCKSDB_MERGE_POOL=0 disables reuse).
+        constexpr std::size_t kPooledBuffers = 64;
+
+        class BufferPool
+        {
+        public:
+            std::shared_ptr<BuiltBuffers> acquire()
+            {
+                std::unique_ptr<BuiltBuffers> buffers;
+                if (enabled_)
+                {
+                    const std::lock_guard lock(mutex_);
+                    if (!free_.empty())
+                    {
+                        buffers = std::move(free_.back());
+                        free_.pop_back();
+                    }
+                }
+                if (!buffers)
+                    buffers = std::make_unique<BuiltBuffers>();
+                return std::shared_ptr<BuiltBuffers>(buffers.release(), [this](BuiltBuffers *released) {
+                    std::unique_ptr<BuiltBuffers> owned(released);
+                    if (!enabled_)
+                        return;
+                    owned->blocks.clear();
+                    owned->contents.clear();
+                    owned->keys.clear();
+                    owned->hashes.clear();
+                    const std::lock_guard lock(mutex_);
+                    if (free_.size() < kPooledBuffers)
+                        free_.push_back(std::move(owned));
+                });
+            }
+
+        private:
+            const bool enabled_ = [] {
+                const char *setting = std::getenv("LSM_ROCKSDB_MERGE_POOL");
+                return setting == nullptr || std::string(setting) != "0";
+            }();
+            std::mutex mutex_;
+            std::vector<std::unique_ptr<BuiltBuffers>> free_;
+        };
+
+        BufferPool &buffer_pool()
+        {
+            static auto *pool = new BufferPool; // never destroyed: replies may outlive static teardown
+            return *pool;
+        }
+
         struct OutputTotals
         {
             std::uint64_t entries = 0;
@@ -451,7 +504,7 @@ namespace lsm_lab
                                 filter.get());
             auto &c_iter = compactor.iter;
 
-            auto buffers = std::make_shared<BuiltBuffers>();
+            auto buffers = buffer_pool().acquire();
             buffers->contents.reserve(input_bytes + input_bytes / 4 + 4096);
             rocksdb::BlockBuilder builder(static_cast<int>(spec.restart_interval), true, false,
                                           rocksdb::BlockBasedTableOptions::kDataBlockBinarySearch, 0.75, 0, true, false,
