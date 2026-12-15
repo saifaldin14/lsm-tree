@@ -84,10 +84,7 @@ stay within 8\% of native RocksDB, and over TCP the network limits throughput.
     \centering
     \includegraphics[width=\linewidth]{figures/fig1_capacity.pdf}
   \end{minipage}
-  \caption{Sharing one RTX PRO 6000 Blackwell among four-core RocksDB databases over
-  RDMA. (a) Target deployment (our experiments use one database host). (b) Drain-inclusive
-  writes/s per database and gain over native RocksDB. (c) GPU utilization, with the
-  prediction from one database dashed (Equation~\ref{eq:capacity}).}
+  \caption{Sharing one GPU among RocksDB databases over RDMA.}
   \label{fig:teaser}
 \end{teaserfigure}
 
@@ -253,7 +250,7 @@ the measurement that shows it.
   \centering
   \footnotesize
   \setlength{\tabcolsep}{2.5pt}
-  \caption{Requirements, mechanisms, and evidence.}
+  \caption{Requirements and evidence.}
   \label{tab:requirements}
   \begin{tabular}{@{}lp{3.0cm}p{3.35cm}@{}}
     \toprule
@@ -269,7 +266,9 @@ the measurement that shows it.
 \end{table}
 
 Table~\ref{tab:related} compares earlier compaction offload systems on the stages they
-remove from the database host and on sharing. No GPU design in the table reports
+remove from the database host (\yes) or keep on it (\no) and on sharing; --- marks a stage
+a system does not perform, \nd{} one its paper does not report, and sep.\ key--value
+separation. No GPU design in the table reports
 compressing output blocks on the GPU or sharing one GPU across databases;
 CaaS-LSM shares stateless workers across databases but runs compaction on remote
 CPUs.
@@ -278,9 +277,7 @@ CPUs.
   \centering
   \footnotesize
   \setlength{\tabcolsep}{2.5pt}
-  \caption{Compaction offload in prior systems. \yes{} marks a stage moved off the
-  database host's CPU and \no{} one kept on it; --- marks a stage not performed, \nd{}
-  one not reported, and sep.\ key--value separation.}
+  \caption{Compaction offload in prior systems.}
   \label{tab:related}
   \begin{tabular}{@{}lllcccc@{}}
     \toprule
@@ -329,7 +326,7 @@ CPUs.
     \draw[flow] (gpu.south) |- node[pos=.73,below]
       {Output blocks, boundary keys and filter hashes} (output.east);
   \end{tikzpicture}
-  \caption{One subcompaction through the shared worker, or in process (direct offload).}
+  \caption{One subcompaction through the offload path.}
   \Description{Flow diagram: RocksDB prepares input blocks, sends them either to the shared worker or to the in-process pipeline, the GPU builds output blocks, and RocksDB finishes and installs SSTs.}
   \label{fig:design}
 \end{figure*}
@@ -409,7 +406,7 @@ payload.
   \centering
   \footnotesize
   \setlength{\tabcolsep}{3.5pt}
-  \caption{Transports of the shared worker, measured with 128-MiB round trips.}
+  \caption{Transports of the shared worker.}
   \label{tab:transports}
   \begin{tabular}{@{}lll@{}}
     \toprule
@@ -569,7 +566,7 @@ preserve the message order that our RDMA path relies on~\cite{awsefa,rdmacoreefa
   \centering
   \footnotesize
   \setlength{\tabcolsep}{3.5pt}
-  \caption{AWS EC2 on-demand rates (us-east-1) used in the cost model.}
+  \caption{AWS on-demand prices (us-east-1).}
   \label{tab:prices}
   \begin{tabular}{@{}llrr@{}}
     \toprule
@@ -589,15 +586,16 @@ We connect one to eight four-core databases on the database host to a four-engin
 on the Blackwell host over 100-Gb/s RDMA. Each design uses its tuned four-core settings
 from the search in Section~\ref{sec:onedb}: native databases run four client threads and
 offloaded databases eight, on the same four cores. Section~\ref{sec:sizing} explains the
-choice of four engines. Figure~\ref{fig:teaser} and Table~\ref{tab:m5} give the results.
+choice of four engines. Figure~\ref{fig:teaser} and Table~\ref{tab:m5} give the results:
+writes/s per database, the longest drain (\emph{Tail}), the slowest database's p99.9, and
+cost per Equation~\eqref{eq:cost}. Our experiments place all databases on one host
+(Figure~\ref{fig:teaser}a shows the target deployment).
 
 \begin{table}[t]
   \centering
   \footnotesize
   \setlength{\tabcolsep}{2.3pt}
-  \caption{Sharing one Blackwell GPU over RDMA, in writes/s per database. \emph{Tail} is
-  the longest drain and p99.9 the slowest database's; cost follows
-  Equation~\ref{eq:cost}.}
+  \caption{Sharing one Blackwell GPU over RDMA.}
   \label{tab:m5}
   \begin{tabular}{@{}lrrrrrrr@{}}
     \toprule
@@ -653,8 +651,7 @@ worker host's memory), so eight is the largest count we verified.
   \centering
   \footnotesize
   \setlength{\tabcolsep}{3pt}
-  \caption{Native RocksDB and the shared worker with eight databases at a fixed write
-  rate, latency of the slowest database.}
+  \caption{Eight databases at a fixed write rate.}
   \label{tab:e11}
   \begin{tabular}{@{}rrrrr@{}}
     \toprule
@@ -759,11 +756,12 @@ under 0.01\%. On 16 cores, p99.9 write latency was 8.9\,ms vs.\ 210\,ms.
   \centering
   \footnotesize
   \setlength{\tabcolsep}{2.6pt}
-  \caption{Native RocksDB / direct offload in one eight-core database at fixed loads.}
+  \caption{One eight-core database at fixed loads.}
   \label{tab:latency}
   \begin{tabular}{@{}lrrrrr@{}}
     \toprule
     Storage & Load & Share & p99 (ms) & p99.9 (ms) & CPU/write ($\mu$s) \\
+            &      &       & native / offload & native / offload & native / offload \\
     \midrule
     Memory & 430k & 51\% & 2.5 / 1.8 & 5.5 / 3.1 & 13.4 / 4.7 \\
     Memory & 600k & 72\% & 14.2 / 2.6 & 41.9 / 11.0 & 12.0 / 4.6 \\
@@ -799,8 +797,7 @@ with reads no longer competing with compaction for cores.
 \begin{figure}[t]
   \centering
   \includegraphics[width=\columnwidth]{figures/paper_placement.pdf}
-    \caption{Host CPU per GiB for one compaction under earlier stage placements and full
-  offload. Bold ratios compare CPU compression with full offload.}
+    \caption{Host CPU per GiB by stage placement.}
   \Description{Grouped bar chart of host CPU seconds per GiB for native RocksDB, GPU sort and merge, a GPU pipeline with CPU compression, and full offload, without compression, with LZ4, and with ZSTD.}
   \label{fig:placement}
 \end{figure}
@@ -812,7 +809,7 @@ own code for their CPU stages, including compression (Figure~\ref{fig:placement}
 128-byte values, RTX A6000). GPU sort and merge models gLSM and gParaKV; a GPU pipeline
 that leaves compression on the CPU models LUDA, MSST'24, and Zhang et al.'s FPGA design.
 This sweep ran separately from the single compactions above, so absolute values differ
-from theirs.
+from theirs. Bold ratios compare CPU compression with full offload.
 Without compression, full offload and the best earlier placement use nearly the same
 host CPU (1.80 and 1.81\,CPU-s/GiB). With compression enabled, leaving the codec and
 block checksums on the host costs 2.6$\times$ as much host CPU per GiB under LZ4 and
@@ -841,8 +838,7 @@ comparable across the two engines.
 \begin{figure*}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/paper_rdma.pdf}
-  \caption{One compaction sent over RDMA, with (a) time by phase and (b) client CPU per
-  GiB.}
+  \caption{One compaction sent over RDMA.}
   \Description{Horizontal stacked bars of compaction time split into client I/O, RDMA transfer and remote work, and bars of client CPU per GiB, for native RocksDB, a remote CPU worker and the shared GPU worker.}
   \label{fig:rdma_breakdown}
 \end{figure*}
@@ -874,8 +870,7 @@ CPU as well, total CPU per write still fell 1.78$\times$.
 \begin{figure}[t]
   \centering
   \includegraphics[width=\columnwidth]{figures/paper_engines.pdf}
-  \caption{Worker throughput and GPU memory by engine count; the dotted line is the
-  48-GiB limit.}
+  \caption{Worker throughput and memory by engine count.}
   \Description{Line chart of worker throughput and peak GPU memory against one to eight GPU engines.}
   \label{fig:engines}
 \end{figure}
@@ -889,13 +884,13 @@ the 48-GiB RTX A6000 (Figure~\ref{fig:engines}). One engine compacted 1.44\,GiB/
 compressed input using 7.7\,GiB of device memory. Four engines reached 2.42\,GiB/s
 using 30.7\,GiB, with no out-of-memory requeues. Each engine beyond four added about
 7\,GiB of device memory but little throughput: six engines gained 2.7\%, and eight reached
-the 48-GiB limit, requeued 14 requests, and fell to 2.13\,GiB/s. Our rule, the smallest
+the 48-GiB limit (dotted line), requeued 14 requests, and fell to 2.13\,GiB/s. Our rule, the smallest
 $K$ within 95\% of peak, gives $K=4$, which we use on both GPUs.
 
 \begin{figure*}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/paper_burst.pdf}
-  \caption{A heavy database's burst beside three paced light databases, one engine.}
+  \caption{A burst from one database beside three light ones.}
   \Description{Time series of writes per second for a heavy and three light databases, and of the light databases' pending compaction, under FIFO and fair scheduling.}
   \label{fig:burst}
 \end{figure*}
@@ -958,8 +953,7 @@ throughput for stability; its main use is across hosts, which MPS does not suppo
 \begin{figure*}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/paper_workloads.pdf}
-  \caption{Direct offload throughput relative to native RocksDB for (a) production-modeled
-  workloads and contended hosts and (b) YCSB.}
+  \caption{Direct offload gain by workload.}
   \Description{Horizontal bars of throughput relative to native RocksDB for production-modeled workloads and contended hosts, and grouped bars for YCSB workloads A to F at 8 and 16 cores.}
   \label{fig:workloads}
 \end{figure*}
