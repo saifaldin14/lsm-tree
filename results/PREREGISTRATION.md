@@ -1884,6 +1884,34 @@ blocks, per database: N = 4, 458k window and 451k drain-inclusive writes/s, long
 slowest p99.9 11.0 ms; N = 6, 432k and 424k, 6.8 s, 11.0 ms. Against M5's shared arm (K = 4), the
 drain-inclusive ratio is 1.92x at N = 4 and 1.93x at N = 6 (1.96x at N = 1, 1.99x at N = 8).
 
+## Two databases, completing M5 (registered 2026-12-15, before any run)
+
+M5 ran the shared worker at N = 1, 4, 6, 8 (the registered 10 and 12 did not fit pyke's memory, and
+2 was never in the design), so the capacity figure has no point at N = 2. This adds N = 2 for both
+designs on M5's hosts and builds.
+
+- **Run** on malphite from `/tmp/sa29ali/lsm-e/results/rdma` (driver at this commit; its native and
+  service arms are unchanged since M5), hosts file `rdma-hosts-m5n.json`: M5's client build
+  `~/lsm-tree/build/zyra-rdma` (`lsm_system_bench` md5 2a95255a1978b132a295b47f7b493fbf on pyke)
+  and worker build `~/lsm-tree/build/zyra-cuda` (`lsm_compaction_server` md5
+  9543a78e067fd7bf93afd6ae2f7cbec5) on the Blackwell host, the slots used for N = 4 and 6, and the
+  50 M-key golden database in `/dev/shm/sa29ali/m5n`. M5's settings: 50 M keys, LZ4, batches of
+  100, WAL off, 30 s warm-up plus 120 s, every key verified; K = 4, fair; M5's server and client
+  environment; GPU sampled once a second.
+- **Command:** `--experiment r9 --hosts rdma-hosts-m5n.json --out /tmp/sa29ali/runs/m5-n2
+  --counts 2 --native-counts 2 --policies fair --engines 4 --repetitions 3 --seed-base 3300
+  --warmup-seconds 30 --duration-seconds 120 --gpu-telemetry --server-env
+  "LSM_RDMA_SERVER_BUDGET_MB=32768 LSM_RDMA_CACHE_MB=16384" --client-env LSM_RDMA_CACHE_MB=4096
+  --results-name r9-n2.jsonl` (the two arms shuffled within each of 3 blocks).
+- **Check before reporting:** each new database's recorded configuration equals that of M5's
+  databases of the same design, except its directory and the run's seed; otherwise the run is
+  reported as not comparable and left out of the figure.
+- **Reported** with M5's definitions (window and drain-inclusive writes/s per database, GPU busy,
+  longest drain, slowest p99.9, cost per write) and the shared/native drain-inclusive ratio at
+  N = 2; medians of three blocks, different days from M5, same hosts and builds.
+- **No hypothesis**; descriptive. Whatever the result, Figure 1b-c and Table 6 add N = 2. No smoke
+  test: the builds and driver arms have already run in M5 and its native follow-up.
+
 ## E4 after the fix (registered 2026-12-09, before any rerun trial)
 
 - **Cause of the E4 failure (found 2026-12-09).** A compaction session (the CPU path's batched
