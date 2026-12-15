@@ -567,7 +567,8 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                   rates: list[int] | None = None, service_only_rates: list[int] | None = None,
                   db_scratch: str | None = None, wal: bool = False, l0_triggers: list[int] | None = None,
                   min_free_gb: int = 0, arms: list[str] | None = None,
-                  native8_counts: list[int] | None = None) -> None:
+                  native8_counts: list[int] | None = None, golden_scratch: str | None = None,
+                  extra_flags: dict | None = None) -> None:
     """Several databases on the client machine sharing one remote GPU compaction server over RDMA
     (PREREGISTRATION.md, GPU multiplexing, M2; capacity curve, M5). The client's "db_slots" lists
     [cores, node] for each database in order; the server is restarted for every trial. With
@@ -580,13 +581,16 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
     l0_triggers adds a service-fair arm per level-0 trigger (design "service-fair-l0-T"); min_free_gb
     refuses or stops a trial when the scratch file system has less free space. arms adds the named
     E12 service arms (R9_ARMS). native8_counts adds native RocksDB on 8 cores per database at those
-    counts (design "native-8core", E13; the client's "db_slots_8"); service-only rates apply to it too."""
+    counts (design "native-8core", E13; the client's "db_slots_8"); service-only rates apply to it too.
+    golden_scratch keeps the golden database elsewhere (E3: in memory, trial copies on the drive);
+    extra_flags are benchmark flags applied to every arm last (E3's YCSB A and direct I/O)."""
     c, g = cluster.config["client"], cluster.config["gpu"]
     gpu_build = g.get("build", cluster.build)
     scratch = db_scratch or cluster.config["scratch"]
-    golden = f"{scratch}/rdma-golden-{records}"
+    golden_dir = golden_scratch or scratch
+    golden = f"{golden_dir}/rdma-golden-{records}"
     if "done" not in cluster.run(c["host"], f"test -f {golden}.done && echo done || true"):
-        cluster.run(c["host"], f"mkdir -p {scratch} && rm -rf {golden} && {cluster.build}/lsm_system_bench --phase preload "
+        cluster.run(c["host"], f"mkdir -p {scratch} {golden_dir} && rm -rf {golden} && {cluster.build}/lsm_system_bench --phase preload "
                                f"--dir {golden} --records {records} --threads 8 > {golden}.json 2>&1 && touch {golden}.done")
     results = out / results_name
     done = {(r["repetition"], r["design"], r["instances"], r.get("rate")) for r in map(json.loads, results.open())} \
@@ -642,6 +646,8 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                     env = f"{env} {arm_env}"
                     flags.update(arm_flags)
                     record["arm_env"] = arm_env
+                if extra_flags:
+                    flags.update(extra_flags)
                 record["flags"] = flags
                 options = " ".join(f"--{k} {str(v).lower() if isinstance(v, bool) else v}" for k, v in flags.items())
                 copy = database_copy_lines(scratch, golden, n, min_free_gb)
@@ -1024,6 +1030,8 @@ def main() -> int:
     parser.add_argument("--arms", help=f"r9: comma-separated E12 service arms ({', '.join(R9_ARMS)})")
     parser.add_argument("--native8-counts", help="r9: database counts for native RocksDB on 8 cores each (E13)")
     parser.add_argument("--phase", choices=["sharing", "isolation"], default="sharing", help="r12: E15 phase")
+    parser.add_argument("--golden-scratch", help="r9: directory for the golden database only (E3)")
+    parser.add_argument("--extra-flags", help="r9: JSON object of benchmark flags applied to every arm (E3)")
     arguments = parser.parse_args()
     cluster = Cluster(json.loads(arguments.hosts.read_text()))
     arguments.out.mkdir(parents=True, exist_ok=True)
@@ -1045,7 +1053,8 @@ def main() -> int:
                       arguments.db_scratch, arguments.wal,
                       [int(t) for t in arguments.l0_triggers.split(",")] if arguments.l0_triggers else None,
                       arguments.min_free_gb, arguments.arms.split(",") if arguments.arms else None,
-                      [int(n) for n in arguments.native8_counts.split(",")] if arguments.native8_counts else None)
+                      [int(n) for n in arguments.native8_counts.split(",")] if arguments.native8_counts else None,
+                      arguments.golden_scratch, json.loads(arguments.extra_flags) if arguments.extra_flags else None)
     elif arguments.experiment == "r10":
         experiment_r10(cluster, arguments.out, arguments.repetitions or 3, arguments.records,
                        (arguments.warmup_seconds, arguments.duration_seconds), arguments.instances,

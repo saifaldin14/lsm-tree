@@ -1440,6 +1440,24 @@ Hypotheses (medians over blocks):
 - **Y-E3b (reads from the drive):** YCSB A, our operations/s is at least 0.95× RocksDB's and
   our p99 read latency at most 1.10× RocksDB's.
 
+**Deviation, recorded 2026-12-15 before any E3 trial (Saif's choice).** malphite's NVMe now has 13
+GB free (other users' files), too little for the trial copy. E3 instead measures the shared worker
+over RDMA, with the database on pyke's system NVMe:
+- **Hosts and builds:** `rdma-hosts-e.json` (builds at 2082c1a, as E12), worker on malphite, K = 4,
+  fair. One database (N = 1) on pyke cores 0-3. The 100 M-key golden copy is in pyke's
+  `/dev/shm/sa29ali/e3` (`--golden-scratch`); each trial's copy is in `/tmp/sa29ali/e3` on the
+  system NVMe, with E10's 15 GB free-space guard. Driver options `--golden-scratch` and
+  `--extra-flags` (this commit).
+- **Workloads**, both with direct I/O (`use-direct-io true`) and the 256 MiB block cache, the WAL
+  off, 60 s warm-up plus 300 s, every key verified:
+  - *write-only:* M5's 4-core settings per design (`R9_FLAGS`);
+  - *YCSB A:* E1's 4-core YCSB settings for both designs (one operation per write, 50% reads,
+    uniform keys, 4 threads, 2 background jobs, adaptive yield).
+- **Arms:** `native` and `service-fair`; 3 blocks each workload, arms shuffled, seed 3400 + block
+  (write-only) and 3500 + block (YCSB A).
+- **Hypotheses** Y-E3a and Y-E3b unchanged, with "our" meaning the shared worker. Reported with
+  `multiplex/analyze_e3.py`, including the device's busy fraction and read MiB/s.
+
 ### Energy counted to the end of leftover compaction, E6 (registered 2026-11-26, analysis only)
 
 The measured window ends while compaction is still pending, which flatters whichever design
