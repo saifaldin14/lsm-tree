@@ -111,8 +111,8 @@ The reviewer question each delta must answer:
 
 ### 3.1 Direction
 
-- **Venue:** PVLDB, research track. **Title:** kept, "One GPU, Many LSM Trees: Multiplexing
-  Compaction Across RocksDB Databases".
+- **Venue:** PVLDB, research track. **Title:** "Compaction as a Service: Supporting Many
+  RocksDB Instances with a Single GPU Shared over RDMA".
 - **Reader:** an engineer who runs RocksDB fleets and has to decide whether to deploy this.
   Every section answers a question that reader would ask.
 - **Takeaway:** the system can be deployed in production and is worth adopting at scale,
