@@ -1,0 +1,35 @@
+0ca407848af4d49b760ec151fb0bc0cf  rdma_campaign.py
+a3df8d37885139859305ead31da85607  ../../build/e-cuda/lsm_compaction_server
+faabc7bb554a1815bd22ed1913fd844a  ../../build/e-rdma/lsm_system_bench
+== E12 closed start Wed Dec  9 06:52:52 PM EST 2026
+r9 repetition 1 service-fair-nocuts N=4 rate=None: per-database [406, 405, 401, 406] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 1 service-fair-cuts N=4 rate=None: per-database [417, 399, 409, 401] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 1 service-fair-adaptive-cuts N=4 rate=None: per-database [454, 449, 447, 447] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 1 service-fair-adaptive-nocuts N=4 rate=None: per-database [441, 424, 427, 427] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 1 native N=4 rate=None: per-database [446, 440, 450, 437] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 1 service-fair-l0-16 N=4 rate=None: per-database [453, 449, 449, 453] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 native N=4 rate=None: per-database [448, 443, 444, 447] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 service-fair-cuts N=4 rate=None: per-database [418, 405, 411, 410] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 service-fair-adaptive-nocuts N=4 rate=None: per-database [430, 432, 427, 422] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 service-fair-adaptive-cuts N=4 rate=None: per-database [453, 448, 451, 453] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 service-fair-nocuts N=4 rate=None: per-database [396, 389, 391, 405] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 service-fair-l0-16 N=4 rate=None: per-database [447, 444, 452, 452] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 service-fair-adaptive-cuts N=4 rate=None: per-database [455, 452, 452, 457] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 service-fair-adaptive-nocuts N=4 rate=None: per-database [427, 427, 424, 422] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 service-fair-nocuts N=4 rate=None: per-database [395, 388, 392, 389] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 service-fair-cuts N=4 rate=None: per-database [418, 415, 418, 406] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 service-fair-l0-16 N=4 rate=None: per-database [452, 455, 449, 449] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 native N=4 rate=None: per-database [446, 443, 450, 442] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+== E12 closed exit 0 Wed Dec  9 08:52:04 PM EST 2026
+== E12 fixed start Wed Dec  9 08:52:04 PM EST 2026
+r9 repetition 1 service-fair-adaptive-cuts N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 1 native N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 1 service-fair-nocuts N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 native N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 service-fair-adaptive-cuts N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 2 service-fair-nocuts N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 service-fair-adaptive-cuts N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 native N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r9 repetition 3 service-fair-nocuts N=4 rate=305000: per-database [305, 305, 305, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+== E12 fixed exit 0 Wed Dec  9 09:51:05 PM EST 2026
+== chain done Wed Dec  9 09:51:05 PM EST 2026

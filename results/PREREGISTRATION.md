@@ -2061,6 +2061,29 @@ moved the trigger 4 to 8 at second 5 and 8 to 16 at second 10, then back to 8 at
 second 36 once the drive was idle, with no `SetOptions` error. Analysis script:
 `multiplex/analyze_e12.py`.
 
+**Outcome (written 2026-12-15, after the runs; data `data/multiplex/e12/`: e12-closed.jsonl md5
+528ab9ae4f2b05940fa71ef085fd4c13, e12-fixed.jsonl md5 4eda40511e6fe913d25cc70e1380672c, with the
+chain log; analysis `multiplex/analyze_e12.py`).** 27 trials, 2026-12-09 18:52-21:51 (18 closed loop,
+9 fixed load), every database exited normally and verified all 20 M keys, no CPU fallbacks, no guard
+event. The worker build's md5 in the log (a3df8d37...) is that of `build/e-cuda/lsm_compaction_server`
+at 2082c1a. Medians over blocks, N = 4:
+- **Y-E12a: supported.** Closed-loop write amplification, cuts/no cuts = 3.86/4.01 = 0.963.
+- **Y-E12b: supported.** Closed-loop drain-inclusive writes/s per database, adaptive with cuts/native
+  = 450k/438k = 1.029 (blocks 452k, 450k, 450k; native 437k, 439k, 438k).
+- **Y-E12c: supported.** Closed-loop client CPU per write, adaptive with cuts/native = 3.55/5.99 =
+  0.594.
+- **Y-E12d: supported.** Fixed-load worst p99, adaptive with cuts/native = 109.1/243.3 ms = 0.448.
+- **Manipulation check:** every adaptive database spent the whole window at trigger 16 (closed loop
+  and fixed load), so the adaptive trigger was tested only in its raised state.
+- Per the decision rule, the comparison with static trigger 16 is reported: `service-fair-l0-16`
+  (with cuts) reached 1.033x native, the same as the adaptive arm (both WA 3.42, CPU 3.55 us). The
+  adaptive trigger gave no measured benefit over static trigger 16 here. Without either change,
+  the shared worker reproduced E10 (0.901x native); cuts alone 0.938x, adaptive alone 0.967x.
+- Not hypothesized: closed-loop worst p99 was 32.5 ms for the adaptive arm against 6.8 ms native
+  (drive 90% against 77% busy). At fixed load the adaptive arm wrote less (WA 3.47 against 4.71
+  without the changes, 4.01 native) and kept the drive 59% busy (84% without the changes, 69%
+  native).
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
