@@ -62,7 +62,7 @@ find_package(Protobuf CONFIG REQUIRED)
 find_package(gRPC CONFIG REQUIRED)
 find_package(hdr_histogram CONFIG REQUIRED)
 
-add_library(lsm_blocks src/gpu/block_transform.cpp src/gpu/merge_cpu.cpp src/gpu/merge_scheduler.cpp
+add_library(lsm_blocks src/gpu/block_transform.cpp src/gpu/merge_cpu.cpp src/gpu/merge_rocksdb.cpp src/gpu/merge_scheduler.cpp
   src/remote/remote_merge.cpp src/remote/replication.cpp src/remote/transport.cpp src/remote/transport_tcp.cpp
   src/remote/transport_unix.cpp)
 target_include_directories(lsm_blocks PUBLIC include)
@@ -214,6 +214,15 @@ add_test(NAME remote.compaction.unix
   COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/remote_compaction_test.sh"
           "$<TARGET_FILE:lsm_compaction_server>" "$<TARGET_FILE:lsm_compaction_bench>" "unix://")
 set_tests_properties(remote.compaction.unix PROPERTIES TIMEOUT 300 LABELS "remote;integration")
+foreach(lsm_remote_prefix tcp://127.0.0.1 unix://)
+  string(REGEX REPLACE ":.*" "" lsm_remote_scheme "${lsm_remote_prefix}")
+  add_test(NAME remote.compaction.rocksdb_merge.${lsm_remote_scheme}
+    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/remote_compaction_test.sh"
+            "$<TARGET_FILE:lsm_compaction_server>" "$<TARGET_FILE:lsm_compaction_bench>" "${lsm_remote_prefix}"
+            rocksdb_merge)
+  set_tests_properties(remote.compaction.rocksdb_merge.${lsm_remote_scheme} PROPERTIES TIMEOUT 300
+    LABELS "remote;integration")
+endforeach()
 add_test(NAME remote.replication
   COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/replication_test.sh"
           "$<TARGET_FILE:lsm_system_bench>" "$<TARGET_FILE:lsm_replica_server>")

@@ -1,0 +1,16 @@
+--delete-fraction 0                                            match=True jobs=2 built=2 fallbacks=0 sent=11575359 received=10488192
+--delete-fraction 0.05 --snapshots 3                           match=True jobs=2 built=2 fallbacks=0 sent=11493326 received=11899072
+--delete-fraction 0.2 --snapshots 2 --subcompactions 4         match=True jobs=8 built=8 fallbacks=0 sent=11316527 received=11578944
+--delete-fraction 0.05 --compression zstd                      match=True jobs=2 built=2 fallbacks=0 sent=10265635 received=9442944
+--delete-fraction 0.1 --compression none                       match=True jobs=2 built=2 fallbacks=0 sent=18988525 received=16571840
+--delete-fraction 0.05 --value-bytes 1000 --block-bytes 16384  match=True jobs=2 built=2 fallbacks=0 sent=65667344 received=54586432
+--delete-fraction 0.05 --snapshots 2 --ttl-ms 3600000          match=True jobs=3 built=3 fallbacks=0 sent=11022141 received=8458624
+--delete-fraction 0.05 --snapshots 2 --subcompactions 4        match=True jobs=8 built=8 fallbacks=0 sent=11563129 received=11842880
+--delete-fraction 0.05 --ttl-ms 3600000                        match=True jobs=3 built=3 fallbacks=0 sent=11022141 received=7482944
+shared client 1: match=True jobs=8 fallbacks=0
+shared client 2: match=True jobs=8 fallbacks=0
+shared client 3: match=True jobs=8 fallbacks=0
+recycled connections: match=True jobs=8 fallbacks=0 recycled=8
+remote compaction: all cases (direct, relayed and 3 clients at once) match native RocksDB
+fault injection: match=True remote jobs=0 fallbacks=8
+remote compaction: server failure falls back correctly
