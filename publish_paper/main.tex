@@ -605,11 +605,13 @@ choice of four engines. Figure~\ref{fig:teaser} and Table~\ref{tab:m5} give the 
            &     & (k/s) & (k/s) & busy & (s) & (ms) & (\$/B) \\
     \midrule
     Native & 1 & 475 & 465 & ---  & 6.3  & 10.5 & 0.213 \\
+    Native & 2 & 472 & 470 & ---  & 4.3  & 11.0 & 0.211 \\
     Native & 4 & 458 & 451 & ---  & 5.9  & 11.0 & 0.220 \\
     Native & 6 & 432 & 424 & ---  & 6.8  & 11.0 & 0.234 \\
     Native & 8 & 402 & 394 & ---  & 8.5  & 11.0 & 0.252 \\
     \midrule
     Shared, $K{=}4$ & 1 & 918 & 914 & 19\% & 0.9  & 8.1 & 1.131 \\
+    Shared, $K{=}4$ & 2 & 929 & 922 & 37\% & 1.2  & 8.1 & 0.614 \\
     Shared, $K{=}4$ & 4 & 872 & 865 & 72\% & 1.7  & 8.9 & 0.385 \\
     Shared, $K{=}4$ & 6 & 830 & 816 & 96\% & 3.5  & 8.9 & 0.312 \\
     Shared, $K{=}4$ & 8 & 837 & 783 & 98\% & 10.9 & 7.6 & 0.276 \\
@@ -621,11 +623,12 @@ choice of four engines. Figure~\ref{fig:teaser} and Table~\ref{tab:m5} give the 
 \paragraph{Throughput.}
 With one database, offload nearly doubles drain-inclusive throughput (914k against
 465k writes/s), but the GPU is busy only 19\% of the time. Adding databases fills the
-idle time while each database loses little throughput. At four and six databases, the
-GPU is 72\% and 96\% busy, and each database keeps 95\% and 89\% of the one-database
-rate. Native RocksDB also slows as databases share the host, so the gain stays between
+idle time while each database loses little throughput. At two databases the GPU is 37\%
+busy and each database still writes at the one-database rate; at four and six, the
+GPU is 72\% and 96\% busy, and each database keeps 95\% and 89\% of that rate. Native RocksDB also slows as databases share the host, so the gain stays between
 1.92$\times$ and 1.99$\times$ at every count (Figure~\ref{fig:teaser}b). Native RocksDB
-at four and six databases ran in a later campaign on the same hosts and client build.
+at two, four, and six databases and the shared worker at two ran in later campaigns on the
+same hosts and builds.
 
 \paragraph{Saturation.}
 At eight databases the GPU is 98\% busy and aggregate window throughput still rises,
@@ -691,7 +694,8 @@ Let $u_1$ be the utilization that one database induces alone. Then $N$ databases
 where $N^{*}$ is the number of databases that saturates the GPU. Equivalently,
 $u_1 = W_1 b / C$, where $W_1$ is one database's write rate, $b$ its compaction input
 per write, and $C$ the GPU's compaction capacity. From $u_1 = 19\%$,
-Equation~\eqref{eq:capacity} predicts 76\% utilization at four databases (measured 72\%)
+Equation~\eqref{eq:capacity} predicts 38\% and 76\% utilization at two and four databases
+(measured 37\% and 72\%)
 and saturation at 5.3 databases (Figure~\ref{fig:teaser}c). Measured utilization
 reached 96\% at six, and drain time grew from 3.5 to 10.9\,s between six and eight.
 Across the curve, compaction input per unit of utilization stayed at 4.1--4.4\,GiB/s,

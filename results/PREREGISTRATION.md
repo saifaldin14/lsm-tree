@@ -1912,6 +1912,16 @@ designs on M5's hosts and builds.
 - **No hypothesis**; descriptive. Whatever the result, Figure 1b-c and Table 6 add N = 2. No smoke
   test: the builds and driver arms have already run in M5 and its native follow-up.
 
+**Outcome (written 2026-12-15, after the run; data `data/multiplex/m5-n2/r9-n2.jsonl`, md5
+dd089916265c7fd5da2eb328de603be5, with the run log).** 6 trials, 2026-12-15 12:53-13:12, every
+database exited normally and verified all 50 M keys, no CPU fallbacks. The check passed: every new
+database's configuration equals M5's for its design except directory and seed. Medians over
+blocks, per database: native 472k window and 470k drain-inclusive writes/s, longest drain 4.3 s,
+slowest p99.9 11.0 ms, $0.211 per billion writes; shared worker 929k and 922k, GPU 37% busy,
+1.2 s, 8.1 ms, $0.614. Shared/native drain-inclusive ratio 1.96x (blocks: 1.99, 1.95, 1.96 from
+928/466, 920/471, 922/470). The capacity rule from N = 1 (19%) predicts 38% busy at N = 2;
+compaction input per unit of GPU utilisation was 4.22 GiB/s, inside M5's 4.1-4.4.
+
 ## E4 after the fix (registered 2026-12-09, before any rerun trial)
 
 - **Cause of the E4 failure (found 2026-12-09).** A compaction session (the CPU path's batched

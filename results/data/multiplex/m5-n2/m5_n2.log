@@ -1,0 +1,11 @@
+0ca407848af4d49b760ec151fb0bc0cf  rdma_campaign.py
+9543a78e067fd7bf93afd6ae2f7cbec5  /home/sa29ali/lsm-tree/build/zyra-cuda/lsm_compaction_server
+2a95255a1978b132a295b47f7b493fbf  /home/sa29ali/lsm-tree/build/zyra-rdma/lsm_system_bench
+== start Tue Dec 15 12:53:14 PM EST 2026
+r9 repetition 1 native N=2 rate=None: per-database [482, 462] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 1 service-fair N=2 rate=None: per-database [925, 939] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 2 native N=2 rate=None: per-database [474, 467] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 2 service-fair N=2 rate=None: per-database [924, 934] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 3 native N=2 rate=None: per-database [474, 470] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 3 service-fair N=2 rate=None: per-database [923, 934] k ops/s, exits {'db0': 0, 'db1': 0}
+== exit 0 Tue Dec 15 01:12:52 PM EST 2026

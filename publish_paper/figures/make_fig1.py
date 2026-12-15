@@ -3,8 +3,9 @@ share one remote GPU over RDMA.
 
 Reads only archived, key-verified runs: the M5 capacity runs in results/data/multiplex/m5
 (RTX PRO 6000 Blackwell worker, K = 4 engines, four-core databases, medians of three
-trials) and native RocksDB at 4 and 6 databases in results/data/multiplex/m5-native, run
-later on the same hosts and client build to complete M5's native curve. Run from any directory:
+trials), native RocksDB at 4 and 6 databases in results/data/multiplex/m5-native, and both
+designs at 2 databases in results/data/multiplex/m5-n2, run later on the same hosts and builds to
+complete M5's curves. Run from any directory:
     python publish_paper/figures/make_fig1.py
 """
 import json
@@ -18,7 +19,8 @@ import matplotlib.pyplot as plt
 
 HERE = Path(__file__).resolve().parent
 MULTIPLEX = HERE.parents[1] / "results" / "data" / "multiplex"
-DATA = [MULTIPLEX / "m5" / "r9-capacity.jsonl", MULTIPLEX / "m5-native" / "r9-native-4-6.jsonl"]
+DATA = [MULTIPLEX / "m5" / "r9-capacity.jsonl", MULTIPLEX / "m5-native" / "r9-native-4-6.jsonl",
+        MULTIPLEX / "m5-n2" / "r9-n2.jsonl"]
 
 SHARED, NATIVE = "#D55E00", "#4d4d4d"
 INK = "#1a1a1a"
@@ -67,8 +69,11 @@ def main():
     for n in native:
         if ("service-fair", n) in table:
             gain = table[("service-fair", n)]["drain_incl"] / table[("native", n)]["drain_incl"]
-            ax.annotate(f"{gain:.2f}×", (n, table[("service-fair", n)]["drain_incl"] / 1e3), xytext=(0, 4),
-                        textcoords="offset points", ha="left" if n == shared[0] else "center", va="bottom",
+            # Adjacent points (N = 1, 2) would collide: N = 2's label goes below the line.
+            below = n == 2
+            ax.annotate(f"{gain:.2f}×", (n, table[("service-fair", n)]["drain_incl"] / 1e3),
+                        xytext=(0, -5 if below else 4), textcoords="offset points",
+                        ha="left" if n == shared[0] else "center", va="top" if below else "bottom",
                         fontsize=6.3, fontweight="bold", color=INK)
     ax.set_ylim(0, 1100)
     ax.set_xlim(0.4, 8.6)
@@ -79,7 +84,7 @@ def main():
     ax.set_title("(b) Throughput, incl. drain", loc="left", fontsize=7.5, color=INK)
 
     busy = [table[("service-fair", n)]["gpu"] for n in shared]
-    gpu_ax.bar(shared, busy, width=1.1, color=SHARED, alpha=0.35)
+    gpu_ax.bar(shared, busy, width=0.8, color=SHARED, alpha=0.35)
     # Utilization law (Section 5): each database adds the utilization one database induces alone.
     one = table[("service-fair", shared[0])]["gpu"]
     xs = [x / 10 for x in range(10, 86)]
@@ -87,7 +92,7 @@ def main():
                 label=f"Predicted: N × {one:.0f}%")
     gpu_ax.legend(fontsize=6.2, loc="upper left", frameon=False, handlelength=1.6, borderaxespad=0.1)
     for n, value in zip(shared, busy):
-        gpu_ax.annotate(f"{value:.0f}%", (n, 2), ha="center", va="bottom", fontsize=6.8, color=INK)
+        gpu_ax.annotate(f"{value:.0f}%", (n, 3), ha="center", va="bottom", rotation=90, fontsize=6.0, color=INK)
     gpu_ax.set_ylim(0, 125)
     gpu_ax.set_yticks([0, 50, 100])
     gpu_ax.set_xticks(shared)
