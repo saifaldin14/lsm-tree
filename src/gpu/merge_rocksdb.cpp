@@ -10,7 +10,7 @@
 //           snapshot, sequence-zeroing limit, bottommost flag, beyond-output-level key ranges
 //           and the TTL filter.
 //   output  BlockBuilder + FlushBlockBySizePolicy (plus the reply contract's cut every
-//           kBuiltOutputChunkEntries entries), compressed by the built-in Compressor for the
+//           kBuiltOutputChunkEntries entries and at every grandparent boundary), compressed by the built-in Compressor for the
 //           column family's codec, CRC32C trailer checksums and GetSliceHash64 filter hashes.
 //
 // Adapters (the only code here that is not RocksDB's): RunIterator walks the blocks of one sorted
@@ -58,6 +58,22 @@ namespace lsm_lab
 
         constexpr std::uint32_t kTrailer = 5;
         constexpr std::size_t kMaxBuiltUserKeyBytes = 240;
+
+        // A grandparent boundary between the previous and the current user key: some file's
+        // smallest key in (previous, current] or largest key in [previous, current), as in the
+        // reference and CUDA builders (CompactionOutputSpec::cut_smallest, cut_largest).
+        bool grandparent_boundary(const rocksdb::CompactionOutputSpec &spec, const rocksdb::Slice &previous,
+                                  const rocksdb::Slice &current)
+        {
+            const auto less = [](const auto &a, const auto &b) {
+                return rocksdb::Slice(a).compare(rocksdb::Slice(b)) < 0;
+            };
+            const auto smallest = std::upper_bound(spec.cut_smallest.begin(), spec.cut_smallest.end(), previous, less);
+            if (smallest != spec.cut_smallest.end() && rocksdb::Slice(*smallest).compare(current) <= 0)
+                return true;
+            const auto largest = std::lower_bound(spec.cut_largest.begin(), spec.cut_largest.end(), previous, less);
+            return largest != spec.cut_largest.end() && rocksdb::Slice(*largest).compare(current) < 0;
+        }
 
         const rocksdb::ImmutableOptions &immutable_options()
         {
@@ -516,7 +532,10 @@ namespace lsm_lab
                     ikey.user_key.size() > kMaxBuiltUserKeyBytes)
                     return Status::OK();
                 const bool chunk_start = totals.entries % rocksdb::CompactionOutputSpec::kBuiltOutputChunkEntries == 0;
-                if (!builder.empty() && (chunk_start || policy->Update(key, value)))
+                const bool boundary = totals.entries > 0 &&
+                                      (!spec.cut_smallest.empty() || !spec.cut_largest.empty()) &&
+                                      grandparent_boundary(spec, rocksdb::ExtractUserKey(Slice(last_key)), ikey.user_key);
+                if (!builder.empty() && (chunk_start || boundary || policy->Update(key, value)))
                     status = finish_block();
                 if (!status.ok())
                     break;

@@ -1631,6 +1631,41 @@ Hypotheses (medians over blocks):
 matches the shared GPU, and argues only from client CPU, latency and rack space. If Y-E9b fails,
 the cost claim for the shared GPU is withdrawn. Every arm is reported whatever the outcome.
 
+**Prerequisite gates (2026-12-15, before any E9 trial).** Backend `rocksdb_merge` (commit e8f1ff1,
+plus the grandparent-boundary cuts of E12 added in the commit that records these gates), built
+from one source tree for Linux: `build/e-cuda` on malphite (gate 1) and `build/e-rdma` copied to
+pyke (gates 2 and 3; server md5 3ddfded933a9771891d289e3b59eb652, bench a7f174cde8d55aca823bbef205a4dc36,
+`lsm_rpc_bench` 2cd8637ee47ee88697a0fcc1e1a67372). Script `rdma/e9_gates.sh`; pyke's node 1, the
+fallback pool's node (server on core 28, benchmark on 24-27, replay clients on 40-47; pyke's load
+average was 1.1 from other users).
+1. **Correct: passed.** On malphite (Linux) and macOS, `remote.compaction.rocksdb_merge.tcp` and
+   `.unix` pass: every case matches native RocksDB, including the grandparent-cut case (18 L2
+   overlaps, as native). One earlier macOS run of the drain case (`e9-scratch/drain3`, before
+   the TCP client treated a reply cut after its length as a lost connection) failed with "bad
+   remote merge reply"; it did not recur in 30 repeats on Linux, 30 on macOS, or 40 on Linux
+   with that client check removed, so its cause is not established.
+2. **Tuned: not passed.** Server CPU-seconds per GiB of input over native RocksDB's
+   compaction-thread CPU-seconds per GiB (4 repetitions each, same input):
+
+   | Workload | Native | `rocksdb_merge` server | Ratio (bar 1.15) |
+   |---|---|---|---|
+   | 128 B, LZ4 | 5.65 | 7.29 | 1.29 |
+   | 32 B, LZ4 | 8.99 | 11.34 | 1.26 |
+   | 128 B, ZSTD | 11.45 | 16.04 | 1.40 |
+
+   A profile (perf, 128 B LZ4) shows the same RocksDB merge, block building and compression
+   code in both; the server's extra CPU is in serving a remote request: copying the reply into
+   the transport (4.7% of server samples), page faults on each request's freshly allocated
+   output buffers (about 5%, including the kernel's memory-cgroup accounting), and system
+   time (15% of server CPU). The GPU worker pays the same per-request costs. ZSTD compresses at
+   the same level in both (`ZSTD_compressBlock_doubleFast`).
+3. **Scales: passed.** Replaying 17 recorded 128 B LZ4 requests with 2K clients for 30 s, 3
+   repetitions: K = 1, 0.213-0.215 GiB/s; K = 4, 0.774-0.789 (3.6x; bar 3.2x); K = 8,
+   1.497-1.524 (7.0x; bar 6.4x).
+
+Per the registered rule, E9 is not run on these gates; any change to the backend or to the gate's
+definition will be recorded here before a further gate run.
+
 ## Sharing one GPU across databases on durable storage, E10 (registered 2026-12-08, before any E10 run)
 
 Every multi-database result keeps data in memory with the WAL off. On a single NVMe database,
@@ -2165,6 +2200,50 @@ Hypotheses (medians over blocks):
 
 **Decision rule.** Reported whatever the outcome. The paper's durable-storage curve uses E14a and
 E12. If Y-E14b fails, the in-memory headline is restated with the current code's numbers.
+
+## Two database hosts and isolation over RDMA, E15 (registered 2026-12-15, before any E15 run)
+
+The paper describes a rack pool, but every multi-database result runs all databases on one host,
+and its isolation result (X4) ran the worker on the databases' own host, where light databases on
+the worker's NUMA node reached 4.2-4.5x their solo p99.9. E15 runs databases on two hosts and
+repeats the isolation test with the worker on its own host.
+
+- **Hosts.** pyke as before; malphite as the second database host (Saif's choice, 2026-12-15:
+  the only other host on the RoCE network that we can use). malphite also runs the worker (cores
+  0-3); its database uses cores 4-7 (one NUMA node, 10 cores) and reaches the worker over RDMA
+  through the NIC's loopback, like pyke's databases. The paper states that this database shares a
+  host with the worker. Hosts file `rdma-hosts-e15.json`: `rdma-hosts-m5n.json` plus `client2`
+  (malphite, slot 4-7, scratch `/dev/shm/sa29ali/e15`, its own 50 M-key golden database built by
+  M5's client build).
+- **Settings.** M5's builds, environment and database settings (50 M keys, LZ4, WAL off, 30 s plus
+  120 s, drain, every key verified). Driver `rdma_campaign.py --experiment r12` (this commit).
+- **E15a, sharing** (`--phase sharing`, 3 blocks, arms shuffled, seed 3200 + block): K = 4, fair.
+  `service-1host`: 8 databases on pyke (M5's placement); `service-2host`: 7 on pyke and 1 on
+  malphite; `native-1host`: 8 native databases on pyke.
+- **E15b, isolation over RDMA** (`--phase isolation`, 3 blocks, seed 3300 + block): K = 1, as X4.
+  One heavy database writes without a rate limit; three light databases are paced at 363k
+  writes/s each, X4's light rate (latency from each write's scheduled time). `iso-solo`: one light database alone;
+  `iso-fifo` and `iso-fair`: the heavy database on pyke slot 0 and the lights on slots 1-3, FIFO
+  and fair; `iso-fair-heavy-remote`: the heavy database on malphite, the lights on pyke, fair.
+- **Reported** (`multiplex/analyze_e15.py`): per-database drain-inclusive and window writes/s,
+  slowest/fastest ratio, per-host means, slowest p99.9, CPU fallbacks, GPU busy; for E15b, each
+  light database's p99 and p99.9, achieved rate and schedule lag, against `iso-solo`.
+
+Hypotheses (medians over blocks):
+
+- **Y-E15a (two hosts):** `service-2host`'s drain-inclusive writes/s per database is within 5% of
+  `service-1host`'s, with no CPU fallbacks, and its slowest database is at least 0.9x its fastest.
+- **Y-E15b (isolation):** under `iso-fair`, the light databases' worst p99.9 is at most 1.5x
+  `iso-solo`'s (X4 registered the same bound and measured 4.46x with the worker on the
+  databases' host).
+- **Not a hypothesis:** `iso-fifo` and `iso-fair-heavy-remote` are reported against `iso-fair`.
+
+**Decision rule.** Reported whatever the outcome. If Y-E15a fails, the paper does not claim that
+databases on several hosts share the worker as well as on one. If Y-E15b fails, the paper states
+that fair scheduling did not bound light databases' tail latency over RDMA either.
+
+**Smoke test** before block 0 with 1 M keys (not reported): both phases, one block, every database
+verified, malphite's database reaches the worker over RDMA.
 
 ## Changes after data collection
 

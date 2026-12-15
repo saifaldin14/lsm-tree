@@ -44,6 +44,7 @@ import random
 import shlex
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -675,6 +676,135 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                   f"{[round(o / 1e3) for o in ops]} k ops/s, exits {record['exit_codes']}", flush=True)
 
 
+# E15 (PREREGISTRATION.md): databases on two client hosts sharing one worker, and isolation over RDMA.
+# Each database is (client key, slot index, offered rate or None); names db0, db1, ... are global.
+R12_SHARING = {
+    "service-1host": [("client", i, None) for i in range(8)],
+    "service-2host": [("client", i, None) for i in range(7)] + [("client2", 0, None)],
+    "native-1host": [("client", i, None) for i in range(8)],
+}
+R12_LIGHT_RATE = 363_000
+R12_ISOLATION = {
+    "iso-solo": [("client", 1, R12_LIGHT_RATE)],
+    "iso-fifo": [("client", 0, None)] + [("client", i, R12_LIGHT_RATE) for i in (1, 2, 3)],
+    "iso-fair": [("client", 0, None)] + [("client", i, R12_LIGHT_RATE) for i in (1, 2, 3)],
+    "iso-fair-heavy-remote": [("client2", 0, None)] + [("client", i, R12_LIGHT_RATE) for i in (1, 2, 3)],
+}
+
+
+def placed_lines(cluster: Cluster, client: dict, golden: str, databases: list[tuple[int, int, int | None]],
+                 env: str, mode: str, options: str, records: int, seconds: tuple[int, int]) -> list[str]:
+    """Shell lines for one client host: copy the golden database once per listed database
+    (global index, slot index, rate), run them at once, print rc/json/err lines named by global
+    index, and delete the copies."""
+    scratch = client.get("scratch", cluster.config["scratch"])
+    build = client.get("build", cluster.build)
+    lines = database_copy_lines(scratch, golden, 0)
+    lines += [f"cp -a {shlex.quote(golden)} \"$D/db{g}\" || exit 1" for g, _, _ in databases]
+    lines += [": > $D/pids; SUBS=''"]
+    for g, slot, rate in databases:
+        cores, node = client["db_slots"][slot]
+        extra = f" --rate {rate}" if rate else ""
+        lines.append(f"(LSM_TENANT=db{g} {env} numactl --physcpubind={cores} --preferred={node} "
+                     f"{build}/lsm_system_bench --phase run --mode {mode} --dir $D/db{g} "
+                     f"--records {records} --warmup-seconds {seconds[0]} --duration-seconds {seconds[1]} "
+                     f"{options}{extra} > $D/db{g}.json 2> $D/db{g}.err & echo $! >> $D/pids; wait $!; "
+                     f"echo $? > $D/db{g}.rc) & SUBS=\"$SUBS $!\"")
+    lines.append("wait $SUBS")
+    lines.append("for f in $D/db*.rc; do echo rc $(basename $f .rc) $(cat $f); done")
+    lines.append("for f in $D/db*.json; do printf 'json %s %s\\n' \"$(basename $f .json)\" \"$(tr -d '\\n' < $f)\"; done")
+    lines.append("for f in $D/db*.err; do printf 'err %s %s\\n' \"$(basename $f .err)\" \"$(tail -c 300 $f | tr '\\n' ' ')\"; done")
+    lines.append('rm -rf "$D"')
+    return lines
+
+
+def experiment_r12(cluster: Cluster, out: Path, repetitions: int, records: int, seconds: tuple[int, int],
+                   phase: str, seed_base: int, server_env: str = "", client_env: str = "",
+                   results_name: str = "e15.jsonl") -> None:
+    """E15: phase "sharing" runs R12_SHARING (K = 4, fair), phase "isolation" runs R12_ISOLATION
+    (K = 1; FIFO for iso-fifo, fair otherwise; the light databases at R12_LIGHT_RATE). The hosts
+    file's "client2" is the second database host (its own db_slots and scratch); databases on it
+    reach the worker over RDMA like the others. Arms are shuffled within each block."""
+    clients = {key: cluster.config[key] for key in ("client", "client2") if key in cluster.config}
+    g = cluster.config["gpu"]
+    gpu_build = g.get("build", cluster.build)
+    arms = R12_SHARING if phase == "sharing" else R12_ISOLATION
+    goldens = {}
+    for key, client in clients.items():
+        scratch = client.get("scratch", cluster.config["scratch"])
+        golden = f"{scratch}/rdma-golden-{records}"
+        if "done" not in cluster.run(client["host"], f"test -f {golden}.done && echo done || true"):
+            build = client.get("build", cluster.build)
+            cluster.run(client["host"], f"mkdir -p {scratch} && rm -rf {golden} && {build}/lsm_system_bench --phase "
+                                        f"preload --dir {golden} --records {records} --threads 8 > {golden}.json 2>&1 "
+                                        f"&& touch {golden}.done")
+        goldens[key] = golden
+    results = out / results_name
+    done = {(r["repetition"], r["design"]) for r in map(json.loads, results.open())} if results.exists() else set()
+    for repetition in range(1, repetitions + 1):
+        order = list(arms)
+        random.Random(seed_base + repetition).shuffle(order)
+        for design in order:
+            if (repetition, design) in done:
+                continue
+            placement = arms[design]
+            native = design.startswith("native")
+            engines = 1 if phase == "isolation" else 4
+            policy = "fifo" if design == "iso-fifo" else "fair"
+            record = {"experiment": "r12", "phase": phase, "repetition": repetition, "design": design,
+                      "instances": len(placement),
+                      "placement": [[key, slot, rate] for key, slot, rate in placement],
+                      "engines": None if native else engines, "policy": None if native else policy,
+                      "load_before": {key: cluster.load(c["host"]) for key, c in clients.items()}}
+            server = sampler = None
+            log, sampler_log = "/tmp/lsm-r12-server.log", "/tmp/lsm-r12-gpu.csv"
+            try:
+                env, mode, flags = "", "native_cpu", R9_FLAGS["native"]
+                if not native:
+                    server = cluster.start(g["host"], f"{GPU_SERVER_ENV} {server_env} LSM_SCHEDULER_LOG=1 {pin(g)} "
+                                                      f"{gpu_build}/lsm_compaction_server --listen "
+                                                      f"rdma://{g['rdma_address']}:0 --backend cuda_merge "
+                                                      f"--engines {engines} --scheduler {policy}", log)
+                    env = f"LSM_RDMA_PUSH=1 LSM_REMOTE_ENDPOINT={server[1]} LSM_REMOTE_CONNECTIONS=4 {client_env}"
+                    mode, flags = "remote_merge", R9_FLAGS["service"]
+                    record["server_cpu_before"] = cluster.cpu_seconds(g["host"], server[0])
+                    sampler = cluster.start_gpu_sampler(g["host"], sampler_log)
+                record["flags"] = flags
+                options = " ".join(f"--{k} {str(v).lower() if isinstance(v, bool) else v}" for k, v in flags.items())
+                scripts = {}
+                for key, client in clients.items():
+                    mine = [(index, slot, rate) for index, (where, slot, rate) in enumerate(placement) if where == key]
+                    if mine:
+                        scripts[key] = placed_lines(cluster, client, goldens[key], mine, env, mode, options, records,
+                                                    seconds)
+                outputs = {}
+                threads = [threading.Thread(target=lambda k=k: outputs.__setitem__(
+                    k, cluster.run(clients[k]["host"], "bash -c " + shlex.quote("\n".join(scripts[k])))))
+                    for k in scripts]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join()
+                if set(outputs) != set(scripts):
+                    raise RuntimeError(f"r12: a client host did not finish: {sorted(set(scripts) - set(outputs))}")
+                parse_database_output("\n".join(outputs.values()), record)
+                if server:
+                    after = cluster.cpu_seconds(g["host"], server[0])
+                    before = record.pop("server_cpu_before")
+                    record["server_cpu_seconds"] = after - before if None not in (after, before) else None
+            finally:
+                if sampler:
+                    cluster.stop(g["host"], sampler)
+                    record["gpu_telemetry"] = cluster.gpu_samples(g["host"], sampler_log)
+                if server:
+                    cluster.stop(g["host"], server[0])
+                    record["server_statistics"] = cluster.statistics(g["host"], log)
+            append(results, record)
+            ops = {name: round(r["throughput"]["ops_per_second"] / 1e3) for name, r in record["results"].items()}
+            print(f"r12 {phase} repetition {repetition} {design}: per-database {ops} k ops/s, "
+                  f"exits {record['exit_codes']}", flush=True)
+
+
 def ensure_golden(cluster: Cluster, records: int) -> str:
     c, scratch = cluster.config["client"], cluster.config["scratch"]
     golden_scratch = cluster.config.get("golden_scratch", scratch)
@@ -855,7 +985,7 @@ def experiment_r11(cluster: Cluster, out: Path, repetitions: int, records: int, 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--hosts", type=Path, required=True)
-    parser.add_argument("--experiment", choices=["r1", "r2", "r6", "r7", "r8", "r9", "r10", "r11"], required=True)
+    parser.add_argument("--experiment", choices=["r1", "r2", "r6", "r7", "r8", "r9", "r10", "r11", "r12"], required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--repetitions", type=int, default=None)
     parser.add_argument("--records", type=int, default=50_000_000)
@@ -890,6 +1020,7 @@ def main() -> int:
                         help="r9: refuse or stop a trial below this many GiB free in the scratch file system (E10)")
     parser.add_argument("--arms", help=f"r9: comma-separated E12 service arms ({', '.join(R9_ARMS)})")
     parser.add_argument("--native8-counts", help="r9: database counts for native RocksDB on 8 cores each (E13)")
+    parser.add_argument("--phase", choices=["sharing", "isolation"], default="sharing", help="r12: E15 phase")
     arguments = parser.parse_args()
     cluster = Cluster(json.loads(arguments.hosts.read_text()))
     arguments.out.mkdir(parents=True, exist_ok=True)
@@ -916,6 +1047,10 @@ def main() -> int:
         experiment_r10(cluster, arguments.out, arguments.repetitions or 3, arguments.records,
                        (arguments.warmup_seconds, arguments.duration_seconds), arguments.instances,
                        arguments.engines, arguments.kill_at, arguments.outage)
+    elif arguments.experiment == "r12":
+        experiment_r12(cluster, arguments.out, arguments.repetitions or 3, arguments.records,
+                       (arguments.warmup_seconds, arguments.duration_seconds), arguments.phase, arguments.seed_base,
+                       arguments.server_env, arguments.client_env, arguments.results_name)
     elif arguments.experiment == "r11":
         cpu_pool_host = cluster.config.get(arguments.cpu_host) if arguments.cpu_host else None
         if arguments.cpu_host and cpu_pool_host is None:
