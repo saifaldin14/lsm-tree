@@ -1,0 +1,7 @@
+916b2a0
+ctest rc 0
+e3b6fbe8faaaab33d991c1cccebe84d4  build/e-cuda/lsm_compaction_server
+a864b606514357b4f038362f76fb614f  build/e-rdma/lsm_compaction_server
+239dc441243f24511699b0b74d06ea08  build/e-rdma/lsm_system_bench
+5fdfc79e39f1feeefb2631c1711c21a4  build/e-rdma/lsm_compaction_bench
+REBUILD-OK

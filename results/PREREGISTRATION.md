@@ -1469,6 +1469,15 @@ over RDMA, with the database on pyke's system NVMe:
 - **Hypotheses** Y-E3a and Y-E3b unchanged, with "our" meaning the shared worker. Reported with
   `multiplex/analyze_e3.py`, including the device's busy fraction and read MiB/s.
 
+**Outcome (written 2026-12-16; data `data/rdma/e3/`: e3-write.jsonl md5
+a8e84b0a4b4431de526626925b4bc5dc, e3-ycsb.jsonl 0e1630b677b0e712288f644fb815ad00;
+`multiplex/analyze_e3.py`).** 12 trials, 100 M keys, every key verified, no fallbacks, no guard event.
+- **Y-E3a: supported.** Write-only: 840k against 467k drain-inclusive writes/s (1.80x), CPU per
+  write 3.32 against 7.70 us (2.32x less); the drive was 68% against 41% busy.
+- **Y-E3b: supported.** YCSB A: 55k against 56k operations/s (0.985x), p99 read latency 0.34 against
+  0.36 ms (0.955x), CPU per operation 12.0 against 14.4 us.
+
+
 ### Energy counted to the end of leftover compaction, E6 (registered 2026-11-26, analysis only)
 
 The measured window ends while compaction is still pending, which flatters whichever design
@@ -1723,6 +1732,15 @@ trial; Saif's instruction to make E9 work).** Two changes, both made after seein
   --cpu-host cpu_pool --pools "24-31;24-39;24-47" --seed-base 1899 --repetitions 3`, M5's
   settings (50 M keys, 30 s plus 120 s), into `/tmp/sa29ali/runs/e9`, archived to
   `data/rdma/e9`. Smoke test first with 1 M keys (not reported).
+
+**Gate rerun with the amended gate 2 (2026-12-16 00:02, `data/rdma/e9-gates/`, e9_gates3.out md5
+dccfe12c0ba74f333c8b7e5c9d84ac26; server built at 916b2a0, `build/e-rdma` md5 a864b606...).**
+Merge-thread CPU-s/GiB over native's compaction-thread CPU-s/GiB (whole server process in
+brackets): 128 B LZ4 0.98 (1.08), 32 B LZ4 1.04 (1.12), 128 B ZSTD 1.31 (1.37). Gate 3 passed
+(K = 1, 4, 8: 0.231, 0.855, 1.639 GiB/s; 3.7x and 7.1x). **Gate 2 failed on ZSTD**, so per the
+rule E9 was not run (the queue skipped it). With ZSTD the excess is inside RocksDB's own merge and
+compression code on the server, not in the transport; its cause is not established.
+
 
 ## Sharing one GPU across databases on durable storage, E10 (registered 2026-12-08, before any E10 run)
 
@@ -2232,6 +2250,29 @@ argues from client CPU and latency. If Y-E13c fails, the fixed-load latency clai
 equal cores, not equal cost. If Y-E13d fails, the paper states that on a drive the shared worker
 costs more per write than 8-core native RocksDB.
 
+**Outcome (written 2026-12-16; data `data/multiplex/e13/`: e13a-closed.jsonl md5
+ce69c04549d761b18cd6a7cc912aaa18, e13b-fixed.jsonl 1afe32eca95d84aa750e6eeb141ea47f,
+e13c-durable.jsonl 42cc4ef3ff1ddbdc6abbd1bda5328c0d, with the chain log; `multiplex/analyze_e13.py`).**
+60 trials, 2026-12-15 15:12-19:57, every database verified, no CPU fallbacks, no guard event.
+Medians over blocks:
+- **Y-E13a: not supported.** In memory at N = 6, shared 809k against 8-core native 810k
+  drain-inclusive writes/s per database (0.999; blocks 812/812, 808/810, 809/804). At N = 4,
+  854k against 935k.
+- **Y-E13b: not supported.** Cost per billion writes at N = 6: shared $0.315 against $0.245
+  (1.29x); at N = 4, $0.389 against $0.212.
+- **Y-E13c: not supported.** At 360k writes/s per database, slowest p99.9: shared 58.7 ms against
+  9.4 ms for 8-core native (6.2x); 4-core native 1,208 ms. At 560k: shared 88.1 ms against 142.6 ms
+  for 8-core native, which fell up to 86 ms behind schedule (shared 15 ms).
+- **Y-E13d: not supported.** On the drive at N = 4: shared (adaptive, cuts) 452k at $0.735 against
+  8-core native 682k at $0.291 (2.53x the cost per write).
+- Client CPU per write, shared against 8-core native: 3.99 against 8.75 us in memory at N = 6
+  (2.2x less), 5.29 against 12.68 us at 360k, 3.59 against 5.40 us on the drive.
+- Per the decision rule, the paper no longer argues cost parity: at equal cost, 8-core native
+  RocksDB matched the shared worker's throughput in memory, cost less per write, and had lower
+  tail latency at fixed loads up to 90% of 4-core native's rate; the shared worker kept the lower
+  client CPU per write and the lower tail above that rate.
+
+
 ## Sharing on durable storage with the fixed code at 1 and 2 databases, E14 (registered 2026-12-15, before any E14 run)
 
 E12 measured the fixed code (aligned file cuts and the adaptive trigger) only at N = 4. E14 adds
@@ -2258,6 +2299,18 @@ Hypotheses (medians over blocks):
 
 **Decision rule.** Reported whatever the outcome. The paper's durable-storage curve uses E14a and
 E12. If Y-E14b fails, the in-memory headline is restated with the current code's numbers.
+
+**Outcome (written 2026-12-16; data `data/multiplex/e14/`: e14a-closed.jsonl md5
+26da9f341b83f4765816cf9c94f31062, e14a-fixed.jsonl f7894cc920bb4d113588ba496f1245e7,
+e14b-memory.jsonl cf799dbc0a1f3c4c599a5a4fdf9cdb49; `multiplex/analyze_e14.py`).** 36 trials, every
+database verified, no fallbacks, no guard event.
+- **Y-E14a: supported.** On the drive, adaptive with cuts / native drain-inclusive writes/s per
+  database: 1.53x at N = 1 (834k against 546k), 1.39x at N = 2 (717k against 517k); static trigger
+  16 gave 1.61x and 1.40x. At fixed load, slowest p99: 65.0 against 159.4 ms (N = 1, 382k) and 100.7
+  against 209.7 ms (N = 2, 366k).
+- **Y-E14b: supported.** In memory at N = 8 on the current code: 807k against 400k (2.02x; M5
+  1.99x), cost $0.267 against $0.248 per billion writes.
+
 
 ## Two database hosts and isolation over RDMA, E15 (registered 2026-12-15, before any E15 run)
 
@@ -2302,6 +2355,19 @@ that fair scheduling did not bound light databases' tail latency over RDMA eithe
 
 **Smoke test** before block 0 with 1 M keys (not reported): both phases, one block, every database
 verified, malphite's database reaches the worker over RDMA.
+
+**Outcome (written 2026-12-16; data `data/multiplex/e15/`: e15a-sharing.jsonl md5
+2be40aca8350c4cc0b4b3e50aa6bf51f, e15b-isolation.jsonl 0a6f149c7ae2ec71ad3c3715b71273b1, with the
+queue log; `multiplex/analyze_e15.py`).** 21 trials, every database verified, no fallbacks.
+- **Y-E15a: not supported.** Two hosts against one: 768k against 778k drain-inclusive writes/s per
+  database (0.986, within 5%), no fallbacks, but the slowest database wrote 0.84x the fastest
+  (bar 0.9): malphite's database, which shares its 10-core host with the worker, averaged 647k
+  against 785k for pyke's seven.
+- **Y-E15b: supported.** With the worker on its own host and K = 1, the light databases' worst
+  p99.9 was 28.3 ms under fair against 28.3 ms solo (1.00x; X4 measured 4.46x with the worker on
+  the databases' host); FIFO 32.5 ms; heavy database on malphite 35.7 ms. Every light database met
+  its rate with no schedule lag.
+
 
 ## Run queue for E13, E14, E9, E15 and E3 (recorded 2026-12-15, before any E14, E9, E15 or E3 trial)
 

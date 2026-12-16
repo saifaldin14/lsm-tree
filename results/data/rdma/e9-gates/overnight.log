@@ -1,0 +1,66 @@
+c3832909e181c2e76a01cb93f2bd9b03  /tmp/sa29ali/drivers/rdma_campaign-91ee0de.py
+== gates Wed Dec 16 12:02:26 AM EST 2026
+AFTER-E13-DONE
+gate 2 [('lz4', 128, 0.979, 1.083), ('lz4', 32, 1.043, 1.116), ('zstd', 128, 1.308, 1.366)] False
+gate 3 {1: 0.231, 4: 0.855, 8: 1.639} True
+== E9 gates FAILED, E9 not run
+== E15 smoke Wed Dec 16 12:02:26 AM EST 2026
+r12 sharing repetition 1 service-2host: per-database {'db7': 943, 'db0': 1000, 'db1': 1088, 'db2': 1018, 'db3': 1087, 'db4': 1018, 'db5': 1090, 'db6': 1010} k ops/s, exits {'db7': 0, 'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0}
+r12 sharing repetition 1 service-1host: per-database {'db0': 1016, 'db1': 1032, 'db2': 1017, 'db3': 1035, 'db4': 1024, 'db5': 1038, 'db6': 1011, 'db7': 1038} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r12 sharing repetition 1 native-1host: per-database {'db0': 846, 'db1': 865, 'db2': 854, 'db3': 866, 'db4': 860, 'db5': 867, 'db6': 851, 'db7': 864} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r12 isolation repetition 1 iso-solo: per-database {'db0': 363} k ops/s, exits {'db0': 0}
+r12 isolation repetition 1 iso-fair: per-database {'db0': 1174, 'db1': 363, 'db2': 363, 'db3': 363} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r12 isolation repetition 1 iso-fair-heavy-remote: per-database {'db0': 1076, 'db1': 363, 'db2': 363, 'db3': 363} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r12 isolation repetition 1 iso-fifo: per-database {'db0': 1176, 'db1': 363, 'db2': 363, 'db3': 363} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+/tmp/sa29ali/runs/e15-smoke/sharing.jsonl: 3 records, bad []
+/tmp/sa29ali/runs/e15-smoke/isolation.jsonl: 4 records, bad []
+== E15a start Wed Dec 16 12:06:36 AM EST 2026
+r12 sharing repetition 1 service-2host: per-database {'db0': 816, 'db1': 912, 'db2': 817, 'db3': 906, 'db4': 821, 'db5': 910, 'db6': 807, 'db7': 765} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r12 sharing repetition 1 service-1host: per-database {'db0': 807, 'db1': 854, 'db2': 812, 'db3': 847, 'db4': 818, 'db5': 853, 'db6': 806, 'db7': 850} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r12 sharing repetition 1 native-1host: per-database {'db0': 395, 'db1': 397, 'db2': 391, 'db3': 392, 'db4': 391, 'db5': 401, 'db6': 388, 'db7': 403} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r12 sharing repetition 2 service-1host: per-database {'db0': 806, 'db1': 842, 'db2': 811, 'db3': 847, 'db4': 818, 'db5': 844, 'db6': 808, 'db7': 848} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r12 sharing repetition 2 service-2host: per-database {'db0': 815, 'db1': 911, 'db2': 812, 'db3': 910, 'db4': 819, 'db5': 911, 'db6': 808, 'db7': 773} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r12 sharing repetition 2 native-1host: per-database {'db0': 400, 'db1': 406, 'db2': 403, 'db3': 418, 'db4': 394, 'db5': 414, 'db6': 400, 'db7': 400} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r12 sharing repetition 3 native-1host: per-database {'db0': 375, 'db1': 396, 'db2': 389, 'db3': 405, 'db4': 382, 'db5': 401, 'db6': 387, 'db7': 405} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r12 sharing repetition 3 service-1host: per-database {'db0': 697, 'db1': 711, 'db2': 670, 'db3': 712, 'db4': 715, 'db5': 715, 'db6': 707, 'db7': 675} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r12 sharing repetition 3 service-2host: per-database {'db7': 617, 'db0': 711, 'db1': 763, 'db2': 719, 'db3': 725, 'db4': 704, 'db5': 755, 'db6': 711} k ops/s, exits {'db7': 0, 'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0}
+== E15a exit 0 Wed Dec 16 12:44:27 AM EST 2026
+== E15b start Wed Dec 16 12:44:27 AM EST 2026
+r12 isolation repetition 1 iso-fifo: per-database {'db0': 791, 'db1': 363, 'db2': 363, 'db3': 363} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r12 isolation repetition 1 iso-solo: per-database {'db0': 363} k ops/s, exits {'db0': 0}
+r12 isolation repetition 1 iso-fair: per-database {'db0': 790, 'db1': 363, 'db2': 363, 'db3': 363} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r12 isolation repetition 1 iso-fair-heavy-remote: per-database {'db1': 363, 'db2': 363, 'db3': 363, 'db0': 572} k ops/s, exits {'db1': 0, 'db2': 0, 'db3': 0, 'db0': 0}
+r12 isolation repetition 2 iso-fair-heavy-remote: per-database {'db1': 363, 'db2': 363, 'db3': 363, 'db0': 713} k ops/s, exits {'db1': 0, 'db2': 0, 'db3': 0, 'db0': 0}
+r12 isolation repetition 2 iso-fair: per-database {'db0': 815, 'db1': 363, 'db2': 363, 'db3': 363} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r12 isolation repetition 2 iso-solo: per-database {'db0': 363} k ops/s, exits {'db0': 0}
+r12 isolation repetition 2 iso-fifo: per-database {'db0': 692, 'db1': 363, 'db2': 363, 'db3': 363} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r12 isolation repetition 3 iso-fifo: per-database {'db0': 888, 'db1': 363, 'db2': 363, 'db3': 363} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r12 isolation repetition 3 iso-fair-heavy-remote: per-database {'db1': 363, 'db2': 363, 'db3': 363, 'db0': 556} k ops/s, exits {'db1': 0, 'db2': 0, 'db3': 0, 'db0': 0}
+r12 isolation repetition 3 iso-fair: per-database {'db0': 757, 'db1': 363, 'db2': 363, 'db3': 363} k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r12 isolation repetition 3 iso-solo: per-database {'db0': 363} k ops/s, exits {'db0': 0}
+== E15b exit 0 Wed Dec 16 01:29:55 AM EST 2026
+== E3 smoke Wed Dec 16 01:29:55 AM EST 2026
+r9 repetition 1 service-fair N=1 rate=None: per-database [1193] k ops/s, exits {'db0': 0}
+r9 repetition 1 native N=1 rate=None: per-database [984] k ops/s, exits {'db0': 0}
+r9 repetition 1 service-fair N=1 rate=None: per-database [358] k ops/s, exits {'db0': 0}
+r9 repetition 1 native N=1 rate=None: per-database [349] k ops/s, exits {'db0': 0}
+/tmp/sa29ali/runs/e3-smoke/write.jsonl: 2 records, bad []
+/tmp/sa29ali/runs/e3-smoke/ycsb.jsonl: 2 records, bad []
+== E3 write start Wed Dec 16 01:32:28 AM EST 2026
+r9 repetition 1 service-fair N=1 rate=None: per-database [916] k ops/s, exits {'db0': 0}
+r9 repetition 1 native N=1 rate=None: per-database [481] k ops/s, exits {'db0': 0}
+r9 repetition 2 service-fair N=1 rate=None: per-database [880] k ops/s, exits {'db0': 0}
+r9 repetition 2 native N=1 rate=None: per-database [485] k ops/s, exits {'db0': 0}
+r9 repetition 3 service-fair N=1 rate=None: per-database [884] k ops/s, exits {'db0': 0}
+r9 repetition 3 native N=1 rate=None: per-database [486] k ops/s, exits {'db0': 0}
+== E3 write exit 0 Wed Dec 16 02:22:34 AM EST 2026
+== E3 ycsb start Wed Dec 16 02:22:34 AM EST 2026
+r9 repetition 1 service-fair N=1 rate=None: per-database [59] k ops/s, exits {'db0': 0}
+r9 repetition 1 native N=1 rate=None: per-database [57] k ops/s, exits {'db0': 0}
+r9 repetition 2 native N=1 rate=None: per-database [58] k ops/s, exits {'db0': 0}
+r9 repetition 2 service-fair N=1 rate=None: per-database [59] k ops/s, exits {'db0': 0}
+r9 repetition 3 service-fair N=1 rate=None: per-database [59] k ops/s, exits {'db0': 0}
+r9 repetition 3 native N=1 rate=None: per-database [58] k ops/s, exits {'db0': 0}
+== E3 ycsb exit 0 Wed Dec 16 03:06:51 AM EST 2026
+/dev/nvme1n1p2  916G  830G   39G  96% /
+== overnight done Wed Dec 16 03:06:52 AM EST 2026
