@@ -1,6 +1,9 @@
 #include "lsm_lab/block_transform.hpp"
 #include "lsm_lab/remote_merge.hpp"
 #include "lsm_lab/merge_scheduler.hpp"
+#ifdef LSM_HAVE_CUDA
+#include "lsm_lab/cuda_merge.hpp"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -611,6 +614,7 @@ namespace lsm_lab
             return make_cuda_hybrid_transform();
         if (name == "cuda_merge")
         {
+            enable_direct_host_buffers();
             auto transform = make_cuda_hybrid_transform();
             transform->enable_merged_input();
             return transform;

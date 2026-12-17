@@ -214,6 +214,7 @@ namespace lsm_lab::detail
                     std::free(region.data);
                     fail("ibv_reg_mr");
                 }
+                pin_host_buffer(region.data, capacity);
                 return region;
             }
 
@@ -238,6 +239,7 @@ namespace lsm_lab::detail
         private:
             static void destroy(Region &region)
             {
+                unpin_host_buffer(region.data);
                 ibv_dereg_mr(region.mr);
                 std::free(region.data);
             }

@@ -28,6 +28,11 @@ namespace lsm_lab
 
     std::unique_ptr<CudaMergeEngine> make_cuda_merge_engine();
 
+    // Registers the transports' request and reply buffers with CUDA (set_host_buffer_hooks), so a
+    // compaction server's merges upload their input straight from the received request instead of
+    // copying it into the engine's pinned buffer first. LSM_GPU_DIRECT_INPUT=0 disables it.
+    void enable_direct_host_buffers();
+
     struct DeviceMemory
     {
         std::size_t engine_bytes = 0;      // held by merge engines and filter contexts now

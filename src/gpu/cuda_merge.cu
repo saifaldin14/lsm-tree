@@ -3,6 +3,7 @@
 // packing, producing the same stream as lsm_lab::execute_cpu_merge.
 
 #include "lsm_lab/cuda_merge.hpp"
+#include "lsm_lab/remote_merge.hpp"
 
 #include <algorithm>
 #include <array>
@@ -28,6 +29,10 @@
 
 namespace lsm_lab
 {
+    namespace
+    {
+        bool host_registered_memory(const void *data);
+    }
     namespace
     {
         constexpr std::uint32_t kTrailer = 5;
@@ -1623,14 +1628,30 @@ namespace lsm_lab
                     phase_started = now;
                 };
 
-                // 1. Read blocks into pinned memory and describe them.
+                // 1. Read blocks into pinned memory and describe them. A compaction server whose
+                // request arrived in a CUDA-registered buffer uploads it from there directly.
                 const auto serialized_bytes = merge_serialized_bytes(request);
                 std::vector<std::uint64_t> offsets;
-                char *host_serialized = host_serialized_.reserve(serialized_bytes);
-                auto status = read_merge_blocks(request, host_serialized, &offsets);
-                if (!status.ok())
-                    return status;
-                mark("read");
+                const char *host_serialized = nullptr;
+                bool direct_input = false;
+                rocksdb::Status status;
+                const auto *preloaded = PreloadedMergeBlocks::current();
+                if (preloaded != nullptr && preloaded->bytes() == serialized_bytes &&
+                    host_registered_memory(preloaded->data()))
+                {
+                    merge_block_offsets(request, &offsets);
+                    host_serialized = preloaded->data();
+                    direct_input = true;
+                }
+                else
+                {
+                    char *staged = host_serialized_.reserve(serialized_bytes);
+                    status = read_merge_blocks(request, staged, &offsets);
+                    if (!status.ok())
+                        return status;
+                    host_serialized = staged;
+                }
+                mark(direct_input ? "read_direct" : "read");
                 // Earlier-design emulation: the CPU verifies and decompresses the input blocks and the GPU
                 // receives them already checked and uncompressed. With no compressed input the checksums
                 // stay on the GPU, as in those designs.
@@ -2745,6 +2766,38 @@ namespace lsm_lab
     }
 
     std::unique_ptr<CudaMergeEngine> make_cuda_merge_engine() { return std::make_unique<Engine>(); }
+
+    namespace
+    {
+        // Whether data lies in host memory registered with (or allocated by) CUDA.
+        bool host_registered_memory(const void *data)
+        {
+            cudaPointerAttributes attributes{};
+            if (cudaPointerGetAttributes(&attributes, data) != cudaSuccess)
+            {
+                cudaGetLastError();
+                return false;
+            }
+            return attributes.type == cudaMemoryTypeHost;
+        }
+    }
+
+    void enable_direct_host_buffers()
+    {
+        const char *setting = std::getenv("LSM_GPU_DIRECT_INPUT");
+        if (setting != nullptr && std::string(setting) == "0")
+            return;
+        HostBufferHooks hooks;
+        hooks.pin = [](void *data, std::size_t bytes) {
+            if (cudaHostRegister(data, bytes, cudaHostRegisterDefault) != cudaSuccess)
+                cudaGetLastError(); // not registered: merges copy the request as before
+        };
+        hooks.unpin = [](void *data) {
+            if (cudaHostUnregister(data) != cudaSuccess)
+                cudaGetLastError();
+        };
+        set_host_buffer_hooks(hooks);
+    }
 
     DeviceMemory cuda_device_memory()
     {

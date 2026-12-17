@@ -649,6 +649,30 @@ namespace lsm_lab
         }
     }
 
+    namespace
+    {
+        std::atomic<void (*)(void *, std::size_t)> g_pin{nullptr};
+        std::atomic<void (*)(void *)> g_unpin{nullptr};
+    }
+
+    void set_host_buffer_hooks(HostBufferHooks hooks)
+    {
+        g_pin = hooks.pin;
+        g_unpin = hooks.unpin;
+    }
+
+    void pin_host_buffer(void *data, std::size_t bytes)
+    {
+        if (auto *pin = g_pin.load())
+            pin(data, bytes);
+    }
+
+    void unpin_host_buffer(void *data)
+    {
+        if (auto *unpin = g_unpin.load())
+            unpin(data);
+    }
+
     PreloadedMergeBlocks::PreloadedMergeBlocks(const char *data, std::size_t bytes)
         : data_(data), bytes_(bytes), previous_(t_preloaded)
     {

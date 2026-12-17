@@ -85,6 +85,18 @@ namespace lsm_lab
     std::string encode_merge_request(const rocksdb::CompactionMergeRequest &request);
     rocksdb::Status decode_merge_request(const char *data, std::size_t bytes, rocksdb::CompactionMergeRequest *request);
 
+    // Lets a device backend pin the transports' request and reply buffers (shared-memory regions,
+    // RDMA regions) so it can copy to and from them directly. The CUDA worker installs hooks that
+    // register buffers with cudaHostRegister; without hooks both calls do nothing.
+    struct HostBufferHooks
+    {
+        void (*pin)(void *data, std::size_t bytes) = nullptr;
+        void (*unpin)(void *data) = nullptr;
+    };
+    void set_host_buffer_hooks(HostBufferHooks hooks);
+    void pin_host_buffer(void *data, std::size_t bytes);
+    void unpin_host_buffer(void *data);
+
     // Serves read_merge_blocks from memory on the calling thread: while an instance is alive,
     // read_merge_blocks copies these bytes instead of reading the listed files.
     class PreloadedMergeBlocks

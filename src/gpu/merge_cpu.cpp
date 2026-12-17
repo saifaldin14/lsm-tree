@@ -312,6 +312,20 @@ namespace lsm_lab
         }
     }
 
+    std::uint64_t merge_block_offsets(const rocksdb::CompactionMergeRequest &request,
+                                      std::vector<std::uint64_t> *offsets)
+    {
+        offsets->clear();
+        std::uint64_t offset = 0;
+        for (const auto &file : request.files)
+            for (const auto &block : file.blocks)
+            {
+                offsets->push_back(offset);
+                offset += block.size + kTrailer;
+            }
+        return offset;
+    }
+
     rocksdb::Status read_merge_blocks(const rocksdb::CompactionMergeRequest &request, char *destination,
                                       std::vector<std::uint64_t> *offsets)
     {

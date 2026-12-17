@@ -75,21 +75,31 @@ namespace lsm_lab::detail
             std::size_t bytes = 0;
             int fd = -1;
             char *data = nullptr;
+            bool pinned = false;
 
             Region() = default;
-            Region(std::uint64_t region_id, std::size_t size, int descriptor) : id(region_id), bytes(size), fd(descriptor)
+            // pin: register the mapping for direct device copies (pin_host_buffer); the server does
+            // this for request regions only, which clients keep and grow geometrically.
+            Region(std::uint64_t region_id, std::size_t size, int descriptor, bool pin = false)
+                : id(region_id), bytes(size), fd(descriptor), pinned(pin)
             {
                 void *mapped = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
                 if (mapped == MAP_FAILED)
                     fail("mmap");
                 data = static_cast<char *>(mapped);
+                if (pinned)
+                    pin_host_buffer(data, bytes);
             }
             Region(const Region &) = delete;
             Region &operator=(const Region &) = delete;
             ~Region()
             {
                 if (data != nullptr)
+                {
+                    if (pinned)
+                        unpin_host_buffer(data);
                     ::munmap(data, bytes);
+                }
                 if (fd >= 0)
                     ::close(fd);
             }
@@ -413,10 +423,11 @@ namespace lsm_lab::detail
             void serve(int connection)
             {
                 std::map<std::uint64_t, std::unique_ptr<Region>> regions;
-                const auto adopt = [&](std::uint64_t id, std::uint64_t bytes, std::vector<int> &fds, std::size_t &next) {
+                const auto adopt = [&](std::uint64_t id, std::uint64_t bytes, std::vector<int> &fds, std::size_t &next,
+                                       bool pin) {
                     if (next >= fds.size())
                         throw std::runtime_error("unix: missing region descriptor");
-                    regions[id] = std::make_unique<Region>(id, bytes, fds[next++]);
+                    regions[id] = std::make_unique<Region>(id, bytes, fds[next++], pin);
                 };
                 const auto region = [&](std::uint64_t id) -> Region & {
                     const auto it = regions.find(id);
@@ -434,9 +445,9 @@ namespace lsm_lab::detail
                             break;
                         std::size_t next = 0;
                         if (message.flags & 1)
-                            adopt(message.request_region, message.request_region_bytes, fds, next);
+                            adopt(message.request_region, message.request_region_bytes, fds, next, true);
                         if (message.flags & 2)
-                            adopt(message.reply_region, message.reply_region_bytes, fds, next);
+                            adopt(message.reply_region, message.reply_region_bytes, fds, next, false);
                         for (; next < fds.size(); ++next)
                             ::close(fds[next]);
                         if (message.drop_region != 0)
@@ -462,7 +473,7 @@ namespace lsm_lab::detail
                             break;
                         next = 0;
                         if (supply.flags & 2)
-                            adopt(supply.reply_region, supply.reply_region_bytes, supplied, next);
+                            adopt(supply.reply_region, supply.reply_region_bytes, supplied, next, false);
                         auto &larger = region(supply.reply_region);
                         if (answer.reply_bytes > larger.bytes)
                             throw std::runtime_error("unix: supplied reply region too small");

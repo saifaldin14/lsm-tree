@@ -121,6 +121,11 @@ namespace lsm_lab
                                         const std::vector<std::uint32_t> &decoded_sizes, std::size_t first,
                                         std::size_t last, char *destination);
 
+    // Offset of each listed block in the serialized input stream (request order, each block
+    // followed by its trailer); returns the stream's size, as merge_serialized_bytes.
+    std::uint64_t merge_block_offsets(const rocksdb::CompactionMergeRequest &request,
+                                      std::vector<std::uint64_t> *offsets);
+
     // Reference block builder: encodes the kept entries (internal-key order) as
     // finished data blocks per spec. Sets *built = false and leaves *output
     // untouched when an entry is not eligible (non-Put or user key > 240 bytes).
