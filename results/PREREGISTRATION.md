@@ -2449,6 +2449,17 @@ configuration tested, with the Gen 3 and pricing limits above. If it fails, the 
 measured costs and the break-even GPU price, and argues from client CPU and latency (E13's decision
 rule stands). Either way E13's results remain reported.
 
+**Smoke test and phase 1 (2026-12-17 08:40-09:25; data `data/multiplex/e16/`, e16-tune-t4.jsonl md5
+b3964badf8d95c87baf9898fd185d70a, -t8 b8a0ab8cd6763d0c307d708dbd7d2f71, -t16
+62a41f9d8a65f2a41d7a6ff57173e26a, -t24 ebabd4d53304ef1e9f37f3439ca79d86;
+`multiplex/analyze_e16.py`).** The smoke test passed `smoke_ok.py`. All 12 tuning trials exited
+normally, verified every key and had no CPU fallback. Cost per billion writes (drain-inclusive, one
+block) at T = 4 / 8 / 16 / 24: `service-fair` N = 8 $0.270 / 0.255 / 0.239 / 0.247; `native` N = 8
+$0.243 / 0.201 / 0.174 / 0.166; `native-8core` N = 6 $0.231 / 0.192 / 0.214 / 0.194. **Chosen by the
+rule: `service-fair` T = 16, `native` T = 24, `native-8core` T = 8.** Phase 2 runs
+`e16_main.sh 16 24 8`. Tuning raised 4-core native's writes/s by 46% (409k to 596k) and the shared
+worker's by 13% (798k to 903k), so this phase already points to Y-E16b failing.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost

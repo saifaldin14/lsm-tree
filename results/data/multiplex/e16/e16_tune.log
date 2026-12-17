@@ -1,0 +1,30 @@
+954a3685dfd44fa684155d2a520c3f73  /tmp/sa29ali/drivers/rdma_campaign-e16.py
+d461826b64c5fda6e2f90e6142442c32  /tmp/sa29ali/lsm-e16/build/e-cuda/lsm_compaction_server
+f8599040e324ac81e7c746f1e8ac8279  /tmp/sa29ali/lsm-e16/build/e-rdma/lsm_system_bench
+== smoke start Thu Dec 17 08:40:07 AM EST 2026
+r9 repetition 1 native N=2 rate=None: per-database [1100, 1172] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 1 native-8core N=2 rate=None: per-database [1951, 1963] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 1 service-fair N=2 rate=None: per-database [1218, 1222] k ops/s, exits {'db0': 0, 'db1': 0}
+== smoke exit 0 Thu Dec 17 08:41:58 AM EST 2026
+/tmp/sa29ali/runs/e16/smoke/e16-smoke.jsonl: 3 records, bad []
+== tune T=16 start Thu Dec 17 08:41:58 AM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [568, 593, 571, 585, 563, 603, 578, 586] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [894, 913, 899, 914, 902, 918, 902, 913] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native-8core N=6 rate=None: per-database [933, 938, 937, 937, 929, 940] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+== tune T=16 exit 0 Thu Dec 17 08:53:55 AM EST 2026
+== tune T=4 start Thu Dec 17 08:53:55 AM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [408, 413, 396, 416, 400, 408, 399, 418] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native-8core N=6 rate=None: per-database [861, 833, 831, 843, 857, 894] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [803, 823, 811, 832, 815, 843, 808, 834] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== tune T=4 exit 0 Thu Dec 17 09:04:15 AM EST 2026
+== tune T=24 start Thu Dec 17 09:04:15 AM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [589, 590, 573, 593, 580, 597, 572, 595] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [863, 871, 852, 861, 851, 874, 848, 872] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native-8core N=6 rate=None: per-database [1080, 1081, 1054, 1054, 1073, 1076] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+== tune T=24 exit 0 Thu Dec 17 09:14:49 AM EST 2026
+== tune T=8 start Thu Dec 17 09:14:49 AM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [491, 516, 499, 522, 497, 521, 502, 514] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [840, 864, 844, 872, 847, 869, 843, 867] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native-8core N=6 rate=None: per-database [1060, 1099, 1094, 1117, 1086, 1116] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+== tune T=8 exit 0 Thu Dec 17 09:25:09 AM EST 2026
+== tuning done Thu Dec 17 09:25:09 AM EST 2026
