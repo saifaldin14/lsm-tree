@@ -568,7 +568,7 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                   db_scratch: str | None = None, wal: bool = False, l0_triggers: list[int] | None = None,
                   min_free_gb: int = 0, arms: list[str] | None = None,
                   native8_counts: list[int] | None = None, golden_scratch: str | None = None,
-                  extra_flags: dict | None = None) -> None:
+                  extra_flags: dict | None = None, design_flags: dict | None = None) -> None:
     """Several databases on the client machine sharing one remote GPU compaction server over RDMA
     (PREREGISTRATION.md, GPU multiplexing, M2; capacity curve, M5). The client's "db_slots" lists
     [cores, node] for each database in order; the server is restarted for every trial. With
@@ -583,7 +583,10 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
     E12 service arms (R9_ARMS). native8_counts adds native RocksDB on 8 cores per database at those
     counts (design "native-8core", E13; the client's "db_slots_8"); service-only rates apply to it too.
     golden_scratch keeps the golden database elsewhere (E3: in memory, trial copies on the drive);
-    extra_flags are benchmark flags applied to every arm last (E3's YCSB A and direct I/O)."""
+    extra_flags are benchmark flags applied to every arm last (E3's YCSB A and direct I/O).
+    design_flags maps a design name to benchmark flags applied to that design only, before extra_flags
+    (E16: each design at its own tuned settings in the same blocks). native_counts [] runs no native
+    RocksDB arm."""
     c, g = cluster.config["client"], cluster.config["gpu"]
     gpu_build = g.get("build", cluster.build)
     scratch = db_scratch or cluster.config["scratch"]
@@ -603,7 +606,7 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
     services += list(arms or [])
     for repetition in range(1, repetitions + 1):
         base = [(design, n) for n in counts for design in services]
-        base += [("native", n) for n in (native_counts or sorted({counts[0], counts[-1]}))]
+        base += [("native", n) for n in (native_counts if native_counts is not None else sorted({counts[0], counts[-1]}))]
         base += [("native-8core", n) for n in (native8_counts or [])]
         if rates:
             order = [(d, n, r) for d, n in base for r in rates]
@@ -646,6 +649,8 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                     env = f"{env} {arm_env}"
                     flags.update(arm_flags)
                     record["arm_env"] = arm_env
+                if design_flags and design in design_flags:
+                    flags.update(design_flags[design])
                 if extra_flags:
                     flags.update(extra_flags)
                 record["flags"] = flags
@@ -1032,6 +1037,7 @@ def main() -> int:
     parser.add_argument("--phase", choices=["sharing", "isolation"], default="sharing", help="r12: E15 phase")
     parser.add_argument("--golden-scratch", help="r9: directory for the golden database only (E3)")
     parser.add_argument("--extra-flags", help="r9: JSON object of benchmark flags applied to every arm (E3)")
+    parser.add_argument("--design-flags", help="r9: JSON object {design: flags} applied to that design only (E16)")
     arguments = parser.parse_args()
     cluster = Cluster(json.loads(arguments.hosts.read_text()))
     arguments.out.mkdir(parents=True, exist_ok=True)
@@ -1046,7 +1052,8 @@ def main() -> int:
                       (arguments.warmup_seconds, arguments.duration_seconds),
                       [int(n) for n in arguments.counts.split(",")], arguments.engines, arguments.policies.split(","),
                       arguments.seed_base, arguments.gpu_telemetry, arguments.results_name,
-                      [int(n) for n in arguments.native_counts.split(",")] if arguments.native_counts else None,
+                      ([] if arguments.native_counts == "none" else [int(n) for n in arguments.native_counts.split(",")])
+                      if arguments.native_counts else None,
                       arguments.server_env, arguments.client_env,
                       [int(r) for r in arguments.rates.split(",")] if arguments.rates else None,
                       [int(r) for r in arguments.service_only_rates.split(",")] if arguments.service_only_rates else None,
@@ -1054,7 +1061,8 @@ def main() -> int:
                       [int(t) for t in arguments.l0_triggers.split(",")] if arguments.l0_triggers else None,
                       arguments.min_free_gb, arguments.arms.split(",") if arguments.arms else None,
                       [int(n) for n in arguments.native8_counts.split(",")] if arguments.native8_counts else None,
-                      arguments.golden_scratch, json.loads(arguments.extra_flags) if arguments.extra_flags else None)
+                      arguments.golden_scratch, json.loads(arguments.extra_flags) if arguments.extra_flags else None,
+                      json.loads(arguments.design_flags) if arguments.design_flags else None)
     elif arguments.experiment == "r10":
         experiment_r10(cluster, arguments.out, arguments.repetitions or 3, arguments.records,
                        (arguments.warmup_seconds, arguments.duration_seconds), arguments.instances,

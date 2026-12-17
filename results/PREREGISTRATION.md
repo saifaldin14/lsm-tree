@@ -2380,6 +2380,75 @@ event) before that experiment's reported runs start; if it fails, the experiment
 Drivers: `rdma_campaign.py` at ef11cdb (E13, E14) and 91ee0de (E9, E15, E3), copied to
 `/tmp/sa29ali/drivers/`. E2 runs after this queue.
 
+## Equal cost with equal tuning at the GPU's capacity, E16 (registered 2026-12-17, before any E16 trial)
+
+E13 compared a shared database with 8-core native RocksDB at N = 4 and 6, where a shared database
+costs $1.198/h and $0.918/h against $0.714/h, so its "equal cost" comparison was at unequal cost.
+The price parity point, $0.357/h + $3.363/h / N = $0.714/h, is N = 9.4, which 50 M-key databases
+cannot reach on pyke (M5: at most 8 fit in `/dev/shm`). E13 also gave 8-core native its tuned
+settings from the v3 search while the shared databases kept M5's untuned settings, and its worker
+was built before the direct-upload change (f5e4af7). E16 removes these three differences. It does
+not remove two others, which stay as stated limits: the GPU is an RTX PRO 6000 Max-Q Workstation
+Edition in a PCIe Gen 3 slot (malphite's maximum), priced as the Server Edition in AWS g7e, and the
+GPU's capacity on this testbed is set by Gen 3 copies (copy engines 84% active, kernels 31%, in the
+exploratory Nsight profile). No lab host has a GPU, PCIe Gen 4 or 5, and RDMA together (checked
+2026-12-17: nasus has Gen 4 and RDMA but no GPU; zyra has no RDMA).
+
+- **Hosts and builds:** databases on pyke (4-core slots `db_slots`, 8-core slots `db_slots_8`, as
+  E13), the worker on malphite (K = 4 engines; M5 found K = 8 gives 1.00x K = 4 at N = 8, so K is
+  not tuned). Both from commit f5e4af7: the worker is `/tmp/sa29ali/lsm-cap/build/cuda-86`
+  (sources checked identical to f5e4af7; sha256 162bcb09...ca13), the client a fresh build of
+  f5e4af7 in `/tmp/sa29ali/lsm-e16/build/e-rdma` (E3's build options; `lsm_system_bench` sha256
+  18d93fbb...ed13). Hosts file
+  `rdma-hosts-e16.json` (E13's `rdma-hosts-e8.json` with repo `/tmp/sa29ali/lsm-e16` and scratch
+  `/dev/shm/sa29ali/e16`). Driver: `rdma_campaign.py` at this commit, which adds `--design-flags`
+  (flags for one design only) and `--native-counts none`.
+- **Workload:** E13a's (in memory, LZ4, WAL off, batches of 100, 30 s plus 120 s, drain, every key
+  verified, server `LSM_RDMA_SERVER_BUDGET_MB=32768 LSM_RDMA_CACHE_MB=16384`, client
+  `LSM_RDMA_CACHE_MB=4096`, GPU telemetry) except 40 M keys per database, so that 10 databases
+  fit in `/dev/shm` (the same total as M5's 8 x 50 M). Every arm uses 40 M keys. E10's free-space
+  guard is on at 3 GB (a refused or stopped trial is recorded, not dropped). Scripts:
+  `rdma/queue/e16_tune.sh` (smoke test and phase 1) and `rdma/queue/e16_main.sh` (phase 2).
+- **Smoke test (1 M keys, not reported):** one driver run at T = 16 with `service-fair` at N = 2
+  and both native designs at N = 2, checked by `smoke_ok.py`; if it fails, E16 does not run and
+  the failure is recorded here.
+- **Phase 1, tuning (1 block, exploratory, used only to choose settings):** level-0 trigger
+  T in {4, 8, 16, 24}, with `max-bytes-for-level-base` = T x 64 MiB, `l0-slowdown` = max(20, 2T)
+  and `l0-stop` = max(36, 3T) (T = 4 is RocksDB's default shape). Each T is one driver run with
+  `--extra-flags`, covering `service-fair` at N = 8, `native` (4 cores) at N = 8 and
+  `native-8core` at N = 6, in shuffled order (seed 3200 + T). The four runs go in the order
+  T = 16, 4, 24, 8.
+- **Selection rule (fixed here):** for each design, the T with the lowest cost per billion writes
+  (drain-inclusive writes/s, Equation 1 prices). If another T is within 2% of the lowest, the
+  smaller T is chosen. The chosen T are recorded here and pushed before phase 2.
+- **Phase 2, main (3 blocks, seed 3300 + block, arms and N shuffled):** each design at its chosen
+  T (`--design-flags`): `service-fair` at N in {6, 8, 10}, `native` at N in {8, 10},
+  `native-8core` at N = 6 (pyke's limit).
+- **Cost:** Equation 1 as in E13 (core $0.08925/h; GPU $3.0061/h; worker 4 cores; a shared
+  database pays 4 cores plus 1/N of GPU and worker). At N = 10 a shared database costs $0.693/h,
+  at most 8-core native's $0.714/h.
+- **Reported:** drain-inclusive and window writes/s per database, cost per billion writes,
+  client CPU per write, slowest p99.9, longest drain, GPU utilisation and worker input GiB/s,
+  CPU fallbacks, verification, every cell; the GPU price at which each shared cell's cost per
+  write equals the cheapest native cell's.
+
+Hypotheses (medians over blocks, drain-inclusive):
+
+- **Y-E16a (equal cost):** at N = 10, `service-fair`'s writes/s per database is at least
+  `native-8core`'s.
+- **Y-E16b (cost):** the lowest cost per billion writes of `service-fair` over N in {6, 8, 10} is
+  at most the lowest of `native` (N in {8, 10}) and `native-8core`.
+- **Prediction, not evidence:** M5 at N = 8 (50 M keys, untuned, before direct upload) gave
+  $0.258 against 4-core native's $0.246 and a break-even GPU price of $2.73/h; from N = 6 to 8 the
+  GPU was 96-98% busy and total writes/s still rose 28% (mostly deferred compaction). We expect
+  both hypotheses to be decided within about 10%, and Y-E16b more likely to fail than hold.
+
+**Decision rule.** Reported whatever the outcome. If Y-E16b holds, the paper may state that at the
+GPU's capacity on this testbed, sharing costs no more per write than the cheapest native
+configuration tested, with the Gen 3 and pricing limits above. If it fails, the paper states the
+measured costs and the break-even GPU price, and argues from client CPU and latency (E13's decision
+rule stands). Either way E13's results remain reported.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
