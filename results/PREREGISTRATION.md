@@ -2460,6 +2460,54 @@ rule: `service-fair` T = 16, `native` T = 24, `native-8core` T = 8.** Phase 2 ru
 `e16_main.sh 16 24 8`. Tuning raised 4-core native's writes/s by 46% (409k to 596k) and the shared
 worker's by 13% (798k to 903k), so this phase already points to Y-E16b failing.
 
+## Reads under a large level 0: YCSB A and B at three triggers, E17 (registered 2026-12-17, before any E17 trial)
+
+E16's tuning was write-only, and 4-core native's best write shape (T = 24, a 1.5 GiB level 1) is
+larger than any shape we found in shipped or published production settings: RocksDB, TiKV, MyRocks
+and Kvrocks default to T = 4 with a 256-512 MB level 1, and Ceph's published write tuning uses
+T = 8 with 1 GiB (sources: RocksDB tuning guide; TiKV `etc/config-template.toml`; Meta's MyRocks
+my.cnf wiki; Kvrocks `kvrocks.conf`; Ceph blog, 2022). These systems keep level 0 small because
+every point read checks every level-0 file. In E16's tuning block at equal T, the shared worker cost
+1.11x (T = 4), 1.27x (8), 1.37x (16) and 1.49x (24) as much per write as 4-core native. E17
+measures what a large level 0 costs native in reads, to decide which native shape is the fair
+baseline for mixed workloads.
+
+- **Hosts, builds, worker, keys, memory and timing:** E16's exactly (f5e4af7 builds,
+  `rdma-hosts-e16.json`, K = 4, 40 M keys in `/dev/shm`, 30 s plus 120 s, drain, every key
+  verified, GPU telemetry, free-space guard 3 GB). Driver at 5187bb3 (no change).
+- **Workloads:** YCSB A (50% reads, 50% updates) and YCSB B (95% reads), uniform keys, with E3's
+  YCSB settings for both designs (`--extra-flags`: 4 threads, one operation per write, 2
+  background jobs, 4 subcompactions, adaptive yield on). Bloom filters are 10 bits per key, as in
+  every earlier run.
+- **Shapes:** T in {4, 8, 24}, each with E16's rule (`max-bytes-for-level-base` = T x 64 MiB,
+  `l0-slowdown` = max(20, 2T), `l0-stop` = max(36, 3T)), the same T for both designs in a run.
+- **Arms and blocks:** `service-fair` and `native` (4 cores), each at N = 8. One driver run per
+  (workload, T, block), 6 per block; 3 blocks; within a block the 6 runs go in an order shuffled by
+  seed 3500 + block; seed base 3500 + 10 x block + index in [A4, A8, A24, B4, B8, B24] (minus 1).
+  Results `e17-{a,b}-t{T}-b{block}.jsonl`. Script `rdma/queue/e17_chain.sh`, which starts after
+  E16's main phase ends, with a smoke test first (YCSB A, T = 4, 1 M keys, N = 2, `smoke_ok.py`;
+  if it fails E17 does not run).
+- **Reported:** per workload, T and design, medians over blocks: drain-inclusive operations/s per
+  database, cost per billion operations (Equation 1, as E16), read p50 and p99 (mean over the 8
+  databases), slowest write p99.9, client CPU per operation, write amplification, GPU busy.
+
+Hypotheses (medians over blocks):
+
+- **Y-E17a (reads, YCSB A):** native's read p99 at T = 24 is at least 1.2x its read p99 at T = 4.
+- **Y-E17b (cost at the default shape, YCSB A):** at T = 4, `service-fair`'s cost per billion
+  operations is at most 1.15x native's.
+- **Y-E17c (reads, YCSB B):** as Y-E17a, for YCSB B.
+- **Prediction, not evidence:** with data in memory and Bloom filters, an extra level-0 file
+  costs a point read one filter probe when the key is absent, so Y-E17a and Y-E17c may fail.
+  E1's YCSB A (uniform keys, default shape, a dedicated local GPU) gained 1.63x and 1.62x over
+  native at 8 and 16 cores, so Y-E17b is more likely to hold than not.
+
+**Decision rule.** Reported whatever the outcome. If Y-E17a or Y-E17c holds, the paper may treat
+production-default shapes (T = 4 to 8) as the native baseline for mixed workloads, citing that
+measured read cost, and must still report cost against native's write-only best (E16). If both
+fail, native's write-tuned shape stays the baseline for cost in every workload. Y-E17b's result is
+reported either way and is not by itself a cost-parity claim (E16's decision rule stands).
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
