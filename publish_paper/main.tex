@@ -257,6 +257,10 @@ database needs more write throughput than CPU cores can deliver
 \section{Requirements and Design}
 \label{sec:design}
 
+This section explains how a shared worker can compact for many databases without owning
+their data. We derive five requirements, state the design decision that meets the first
+two, and follow one compaction request through the system.
+
 \subsection{Requirements}
 \label{sec:requirements}
 
