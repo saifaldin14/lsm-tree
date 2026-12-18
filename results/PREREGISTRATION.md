@@ -1741,6 +1741,37 @@ brackets): 128 B LZ4 0.98 (1.08), 32 B LZ4 1.04 (1.12), 128 B ZSTD 1.31 (1.37). 
 rule E9 was not run (the queue skipped it). With ZSTD the excess is inside RocksDB's own merge and
 compression code on the server, not in the transport; its cause is not established.
 
+**Amendment and run plan (2026-12-18, after the gate results above, before any E9 trial).**
+- **Codec scope.** E9's run uses M5's database settings, which are LZ4 only. Gate 2 passed for both
+  LZ4 workloads (0.98 and 1.04) and failed only for ZSTD (1.31), a codec E9 does not run. The rule
+  "if gate 2 fails, E9 is not run" is narrowed to the codec E9 runs. This change is made after
+  seeing the ZSTD failure. A pool that spends more CPU per GiB than native RocksDB can only make the
+  GPU arm look better, so the narrowing cannot favour the GPU. The ZSTD excess stays reported and
+  unexplained.
+- **Builds.** Every arm runs commit f5e4af7, the build of E16, E17 and E19: databases and pool
+  server from `/tmp/sa29ali/lsm-e16/build/e-rdma` on pyke, GPU worker from
+  `/tmp/sa29ali/lsm-e16/build/e-cuda` on malphite (sha256 162bcb09...ca13; it includes the direct
+  upload of f5e4af7). On pyke, md5: `lsm_compaction_server` 92c4075b9a23a9adfb0cbac51b7cbc67,
+  `lsm_compaction_bench` faa487ecb2b2dc36c3b8ee419bb2897c, `lsm_rpc_bench`
+  a5774d0071786b263573c10c7daaea42, `lsm_system_bench` f8599040e324ac81e7c746f1e8ac8279 (the E16
+  and E19 binary). Gates 2 (LZ4 workloads, merge-thread definition; the script also runs ZSTD,
+  reported but not a gate) and 3 are rerun on this build on pyke's node 1 before any trial; if
+  either fails, E9 is not run and the result is recorded here.
+- **Run.** The registered fallback with the hosts file `rdma-hosts-e9b.json` (`rdma-hosts-e9.json`
+  with repo `/tmp/sa29ali/lsm-e16`): `--experiment r11 --instances 4 --engines 4 --cpu-backend
+  rocksdb_merge --cpu-host cpu_pool --pools "24-31;24-39;24-47" --seed-base 1899 --repetitions 3
+  --server-env "LSM_RDMA_SERVER_BUDGET_MB=32768 LSM_RDMA_CACHE_MB=16384" --client-env
+  LSM_RDMA_CACHE_MB=4096`, M5's settings (50 M keys, LZ4, WAL off, 30 s plus 120 s, drain, every
+  key verified), into `/tmp/sa29ali/runs/e9`, archived to `data/rdma/e9`. Smoke test first with
+  1 M keys (not reported), checked by `smoke_ok.py`. Script `rdma/queue/e9_chain.sh`.
+- **Revised prediction, not evidence.** Gate 3 measured about 0.21 GiB/s of input per pool core,
+  scaling 7.0-7.1x at 8 cores: about twice the 0.0945 GiB/s per core behind the registered
+  prediction. At that rate, four databases' compaction input (about 2.95 GiB/s at N = 4 in M5)
+  needs about 14 pool cores, and the GPU worker's M5 capacity (4.30 GiB/s) about 21. We expect the
+  16- and 24-core pools to keep up with the databases about as well as the GPU arm, so Y-E9a fails,
+  and a matching pool of about 16 cores ($1.43/h) to cost less than the GPU arm ($3.363/h), so
+  Y-E9b fails. The decision rule above stands.
+
 
 ## Sharing one GPU across databases on durable storage, E10 (registered 2026-12-08, before any E10 run)
 
