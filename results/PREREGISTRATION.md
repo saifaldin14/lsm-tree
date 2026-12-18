@@ -2614,7 +2614,7 @@ CPU fallback, no guard event. Medians over 3 blocks, drain-inclusive, per databa
   slowest p99.9 134.2 and 159.4 ms; write amplification 3.10-3.11.
 - `native-32core`: 2,038k (N = 1, $0.389); 7.95 us per write; p99.9 285.2 ms; write amplification 3.24.
 - In both designs the third database at N = 3, on the slot spanning both NUMA nodes, was the slowest
-  (shared about 2,045k against 2,490-2,535k; native about 1,375k against 1,570-1,615k).
+  (shared about 1,970-1,990k against 2,410-2,460k; native about 1,330-1,340k against 1,530-1,590k).
 - **Y-E19a: supported.** Lowest shared cost $0.310 (N = 3) against 32-core native's $0.389 (0.80x);
   at N = 2, $0.324 (0.83x). Break-even GPU price against 32-core native: $4.26/h (N = 2), $4.95/h
   (N = 3), against $3.01/h modelled.
