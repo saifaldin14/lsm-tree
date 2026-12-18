@@ -88,7 +88,7 @@ throughput.
       % worker machine
       \fill[gray!5, tier] (5.5,-0.25) rectangle (7.6,2.35);
       \node[anchor=north west, font=\scriptsize\bfseries] at (5.55,2.33) {Worker machine};
-      \node[mult, anchor=north east] at (7.55,2.31) {$\times$1+};
+      \node[mult, anchor=north west] at (5.55,2.03) {$\times$1+};
       \node[worker, text width=1.6cm, minimum height=1.55cm] (w) at (6.55,0.85)
         {Shared GPU\\worker\\[1pt]{\tiny fair queue,\\memory admission,\\full block pipeline}};
       \draw[both] (cc.east) -- node[above, font=\tiny, align=center] {RDMA\\blocks} (cc.east -| w.west);
