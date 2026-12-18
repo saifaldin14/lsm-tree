@@ -58,32 +58,50 @@ throughput.
   \begin{minipage}[b]{0.43\textwidth}
     \centering
     \begin{tikzpicture}[
-        font=\footnotesize,
-        host/.style={draw, rounded corners=2pt, fill=gray!8, minimum width=2.25cm,
-                     minimum height=0.62cm, align=center, inner sep=2pt},
-        worker/.style={draw, rounded corners=2pt, fill=orange!12, text width=2.35cm,
-                       align=left, inner sep=4pt},
-        link/.style={{Stealth[length=3pt]}-{Stealth[length=3pt]}, semithick},
-        flow/.style={-{Stealth[length=3.5pt]}, semithick},
+        font=\scriptsize,
+        tier/.style={draw=black!55, rounded corners=3pt, line width=0.5pt},
+        rocks/.style={draw, rounded corners=1.5pt, fill=blue!10, align=center, inner sep=2pt},
+        ours/.style={draw, rounded corners=1.5pt, fill=green!22, align=center, inner sep=2pt},
+        worker/.style={draw, rounded corners=1.5pt, fill=orange!22, align=center, inner sep=2pt},
+        mult/.style={font=\tiny\bfseries, text=black!75},
+        both/.style={{Stealth[length=3pt]}-{Stealth[length=3pt]}, semithick},
+        flow/.style={-{Stealth[length=3pt]}, semithick},
+        swatch/.style={draw, minimum width=0.24cm, minimum height=0.16cm, inner sep=0pt},
       ]
-      \node[host] (h1) at (0,1.15)  {DB host 1\\[-2pt]{\scriptsize 4 RocksDB databases}};
-      \node[host] (h2) at (0,0.3)   {DB host 2\\[-2pt]{\scriptsize 4 RocksDB databases}};
-      \node (dots) at (0,-0.3) {$\vdots$};
-      \node[host] (h3) at (0,-0.85) {DB host $n$\\[-2pt]{\scriptsize 4 RocksDB databases}};
-      \node[draw, fill=blue!6, minimum width=0.42cm, minimum height=2.75cm] (net) at (1.85,0.15) {};
-      \node[rotate=90, font=\scriptsize] at (net) {100-Gb/s RDMA};
-      \node[worker] (w) at (4.75,0.15)
-        {\textbf{Shared GPU worker}\\
-         one CUDA context\\
-         $K$ engines, fair queue\\
-         memory admission\\
-         full block pipeline};
-      \foreach \h in {h1,h2,h3} \draw[link] (\h.east) -- (\h.east -| net.west);
-      \draw[flow] ([yshift=5pt]net.east |- w.west) -- node[above, font=\scriptsize] {input blocks} ([yshift=5pt]w.west);
-      \draw[flow] ([yshift=-5pt]w.west) -- node[below, font=\scriptsize] {output blocks} ([yshift=-5pt]net.east |- w.west);
+      % clients
+      \node[draw, rounded corners=1.5pt, fill=gray!12, align=center, minimum width=0.95cm,
+            minimum height=1.3cm] (cl) at (0.45,0.85) {Clients};
+      \node[mult, above=1pt of cl] {$\times$1000s};
+      % database host
+      \fill[gray!5, tier] (1.25,-0.25) rectangle (4.85,2.35);
+      \node[anchor=north west, font=\scriptsize\bfseries] at (1.3,2.33) {Database host};
+      \node[mult, anchor=north east] at (4.8,2.31) {$\times$10s};
+      \draw[rounded corners=2pt, fill=white] (1.4,-0.12) rectangle (4.7,1.95);
+      \node[anchor=north west, font=\tiny] at (1.43,1.93) {Database server};
+      \node[mult, anchor=north east] at (4.67,1.93) {$\times N$ RocksDB DBs};
+      \node[rocks, text width=1.05cm] (fg) at (2.12,0.82) {Reads,\\writes,\\flushes};
+      \node[rocks, text width=1.25cm] (cj) at (3.85,1.2) {Compaction\\scheduler};
+      \node[ours, text width=1.25cm] (cc) at (3.85,0.25) {Compaction\\client};
+      \draw[flow] (fg.east |- cj.west) -- node[below, font=\tiny, align=center] {L0 $\geq$\\trigger} (cj.west);
+      \draw[flow] (cj) -- (cc);
+      \draw[both] (cl.east) -- (1.4,0.85);
+      % worker host
+      \fill[gray!5, tier] (5.5,-0.25) rectangle (7.6,2.35);
+      \node[anchor=north west, font=\scriptsize\bfseries] at (5.55,2.33) {Worker host};
+      \node[mult, anchor=north east] at (7.55,2.31) {$\times$1+};
+      \node[worker, text width=1.6cm, minimum height=1.55cm] (w) at (6.55,0.85)
+        {Shared GPU\\worker\\[1pt]{\tiny fair queue,\\memory admission,\\full block pipeline}};
+      \draw[both] (cc.east) -- node[above, font=\tiny, align=center] {RDMA\\blocks} (cc.east -| w.west);
+      % legend
+      \node[swatch, fill=blue!10] (l1) at (1.45,-0.55) {};
+      \node[anchor=west, font=\tiny] at (l1.east) {RocksDB};
+      \node[swatch, fill=green!22] (l2) at (2.75,-0.55) {};
+      \node[anchor=west, font=\tiny] at (l2.east) {Our extension};
+      \node[swatch, fill=orange!22] (l3) at (4.55,-0.55) {};
+      \node[anchor=west, font=\tiny] at (l3.east) {Our worker};
     \end{tikzpicture}\\[2pt]
-    {\small (a) A rack-level GPU compaction pool}
-    \Description{Diagram of several database hosts connected over RDMA to one shared GPU worker, with line and bar charts of per-database throughput and GPU utilization for one to eight databases.}
+    {\small (a) Target deployment}
+    \Description{Diagram of the target deployment. Thousands of clients send requests to tens of database hosts, each running a database server that embeds N RocksDB databases. Inside each database, reads, writes and flushes feed the compaction scheduler, which starts a compaction when level 0 reaches its trigger and hands it to our compaction client. The client exchanges blocks over RDMA with a shared GPU worker on one or more worker hosts. Colors mark unmodified RocksDB, our extension and our worker. To the right, line and bar charts of per-database throughput and GPU utilization for one to eight databases.}
   \end{minipage}\hfill
   \begin{minipage}[b]{0.54\textwidth}
     \centering
@@ -328,51 +346,65 @@ CPUs.
       note/.style={font=\scriptsize, align=center, text=black!80},
     ]
     % ---------------- database host ----------------
-    \fill[blue!7, host] (0,0) rectangle (6.1,5.35);
-    \node[title] at (0.1,5.3) {Database host};
-    \node[note, anchor=north east] at (6.0,5.3) {$N$ RocksDB processes};
-    \node[comp, text width=2.35cm] (job) at (1.55,4.05) {Compaction job\\[-1pt]{\scriptsize L0$\to$L1 subcompaction}};
-    \node[comp, text width=2.35cm] (hook) at (4.5,4.05) {Block-transform hook\\[-1pt]{\scriptsize read input blocks}};
-    \node[alt, text width=2.35cm] (fallback) at (1.55,2.55) {CPU fallback\\[-1pt]{\scriptsize RocksDB's compaction}};
-    \node[alt, text width=2.35cm] (direct) at (4.5,2.55) {Direct offload\\[-1pt]{\scriptsize same pipeline, in process}};
-    \node[comp, text width=2.35cm] (builder) at (4.5,1.2) {SST builder\\[-1pt]{\scriptsize cut files, index, filter}};
-    \node[comp, text width=2.35cm, fill=black!4] (files) at (1.55,1.2) {SST files, MANIFEST\\[-1pt]{\scriptsize owned by RocksDB}};
+    \fill[gray!5, host] (0,0) rectangle (6.1,6.45);
+    \node[title] at (0.1,6.4) {Database host};
+    \node[note, anchor=north east] at (6.0,6.4) {$N$ RocksDB processes};
+    % how compaction starts
+    \node[comp, fill=blue!10, text width=1.3cm, minimum height=0.8cm] (wr) at (0.85,5.35) {Writes\\[-1pt]{\scriptsize WAL, memtable}};
+    \node[comp, fill=blue!10, text width=1.2cm, minimum height=0.8cm] (fl) at (2.55,5.35) {Flush\\[-1pt]{\scriptsize new L0 file}};
+    \node[comp, fill=blue!10, text width=2.05cm, minimum height=0.8cm] (pk) at (4.75,5.35) {Compaction picker\\[-1pt]{\scriptsize L0 files $\geq$ trigger,\\[-2pt]or a level over target}};
+    \draw[flow] (wr) -- (fl);
+    \draw[flow] (fl) -- (pk);
+    \node[comp, fill=blue!10, text width=2.35cm] (job) at (1.55,4.05) {Compaction job\\[-1pt]{\scriptsize L0$\to$L1 subcompaction}};
+    \draw[flow] (pk.south) -- ++(0,-0.18) -| (job.north);
+    \node[comp, fill=green!22, text width=2.35cm] (hook) at (4.5,4.05) {Compaction client\\[-1pt]{\scriptsize block-transform hook}};
+    \node[alt, fill=blue!10, text width=2.35cm] (fallback) at (1.55,2.55) {CPU fallback\\[-1pt]{\scriptsize RocksDB's compaction}};
+    \node[alt, fill=green!22, text width=2.35cm] (direct) at (4.5,2.55) {Direct offload\\[-1pt]{\scriptsize same pipeline, in process}};
+    \node[comp, fill=green!22, text width=2.35cm] (builder) at (4.5,1.2) {SST builder\\[-1pt]{\scriptsize cut files, index, filter}};
+    \node[comp, fill=blue!10, text width=2.35cm] (files) at (1.55,1.2) {SST files, MANIFEST\\[-1pt]{\scriptsize owned by RocksDB}};
     \draw[flow] (job) -- node[num, above=1pt] {1} (hook);
     \draw[altflow] (hook) -- node[note, right, pos=0.45] {or} (direct);
     \draw[altflow] (direct) -- (builder);
-    \draw[altflow] (job) -- node[note, fill=blue!7, inner sep=1pt] {worker failed} (fallback);
+    \draw[altflow] (job) -- node[note, fill=gray!5, inner sep=1pt] {worker failed} (fallback);
     \draw[altflow] (fallback) -- (files);
     \draw[flow] (builder) -- node[num, above=1pt] {6} (files);
     % ---------------- transport ----------------
-    \fill[black!5, rounded corners=3pt] (6.4,0) rectangle (8.75,5.35);
-    \node[note, font=\scriptsize\bfseries] at (7.575,5.05) {Transport};
+    \fill[black!5, rounded corners=3pt] (6.4,0) rectangle (8.75,6.45);
+    \node[note, font=\scriptsize\bfseries] at (7.575,6.15) {Transport};
     \node[note] at (7.575,2.75) {\texttt{rdma://}\\RDMA WRITE push\\[3pt]\texttt{unix://}\\shared memory\\[3pt]\texttt{tcp://}};
     % ---------------- worker host ----------------
-    \fill[orange!9, host] (9.05,0) rectangle (17.8,5.35);
-    \node[title] at (9.15,5.3) {Worker host};
-    \node[note, anchor=north east] at (17.7,5.3) {stateless; one process, one CUDA context};
+    \fill[gray!5, host] (9.05,0) rectangle (17.8,6.45);
+    \node[title] at (9.15,6.4) {Worker host};
+    \fill[orange!14, draw=black!55, rounded corners=3pt, line width=0.5pt] (9.2,0.15) rectangle (17.65,5.85);
+    \node[title, font=\scriptsize\bfseries] at (9.27,5.8) {Worker process};
+    \node[note, anchor=north east] at (17.55,5.8) {stateless; one CUDA context};
     \node[comp, text width=1.75cm] (conn) at (10.3,4.05) {Connections\\[-1pt]{\scriptsize one per database}};
     \node[comp, text width=2.1cm] (queue) at (12.95,4.05) {Fair queue\\[-1pt]{\scriptsize charged by input bytes}};
     \node[comp, text width=2.25cm] (admit) at (15.95,4.05) {Memory admission\\[-1pt]{\scriptsize estimate fits budget}};
     \draw[flow] (conn) -- (queue);
     \draw[flow] (queue) -- node[num, above=1pt] {3} (admit);
     % GPU
-    \fill[green!10, draw=black!55, rounded corners=3pt, line width=0.5pt] (9.25,0.75) rectangle (17.6,2.75);
-    \node[title, font=\scriptsize\bfseries] at (9.32,2.7) {GPU: $K$ engines (CUDA streams)};
-    \node[stage] (s1) at (9.99,1.55) {Verify\\CRC32C};
-    \node[stage, right=0.16cm of s1] (s2) {Decode\\LZ4/ZSTD};
-    \node[stage, right=0.16cm of s2] (s3) {Merge\\sorted runs};
-    \node[stage, right=0.16cm of s3] (s4) {Drop hidden\\versions};
-    \node[stage, right=0.16cm of s4] (s5) {Build\\blocks};
-    \node[stage, right=0.16cm of s5] (s6) {Compress,\\checksum,\\hash keys};
+    \fill[orange!32, draw=black!55, rounded corners=3pt, line width=0.5pt] (9.35,0.75) rectangle (17.5,2.75);
+    \node[title, font=\scriptsize\bfseries] at (9.42,2.7) {GPU: $K$ engines (CUDA streams)};
+    \node[stage] (s1) at (10.07,1.55) {Verify\\CRC32C};
+    \node[stage, right=0.14cm of s1] (s2) {Decode\\LZ4/ZSTD};
+    \node[stage, right=0.14cm of s2] (s3) {Merge\\sorted runs};
+    \node[stage, right=0.14cm of s3] (s4) {Drop hidden\\versions};
+    \node[stage, right=0.14cm of s4] (s5) {Build\\blocks};
+    \node[stage, right=0.14cm of s5] (s6) {Compress,\\checksum,\\hash keys};
     \foreach \a/\b in {s1/s2,s2/s3,s3/s4,s4/s5,s5/s6} \draw[->, line width=0.6pt] (\a) -- (\b);
-    \draw[flow] (admit.south) -- node[num, right=2pt] {4} (admit.south |- 17.6,2.75);
+    \draw[flow] (admit.south) -- node[num, right=2pt] {4} (admit.south |- 17.5,2.75);
     % ---------------- request and reply ----------------
     \draw[flow] (hook.east) -- node[note, above, pos=0.5, text width=2.5cm] {input blocks, key range,\\snapshots, table options} node[num, below=2pt, pos=0.5] {2} (conn.west);
-    \draw[flow] (s6.south) -- ++(0,-0.72) -| node[pos=0.37, note, above, text width=2.2cm] {output blocks, first and last keys, filter hashes} node[num, pos=0.37, below=2pt] {5} (builder.south);
+    \draw[flow] (s6.south) -- ++(0,-0.78) -| node[pos=0.37, note, above, text width=2.2cm] {output blocks, first and last keys, filter hashes} node[num, pos=0.37, below=2pt] {5} (builder.south);
+    % ---------------- legend ----------------
+    \foreach \x/\c/\t in {0.1/blue!10/RocksDB, 2.2/green!22/{Our extension in RocksDB}, 6.4/orange!14/Our worker} {
+      \node[draw, fill=\c, minimum width=0.32cm, minimum height=0.2cm, inner sep=0pt, anchor=west] (sw) at (\x,-0.4) {};
+      \node[note, anchor=west] at (sw.east) {\t};
+    }
   \end{tikzpicture}
   \caption{Architecture and the path of one subcompaction.}
-  \Description{Architecture diagram. On the database host, a RocksDB compaction job passes input blocks to a block-transform hook, which sends them over a transport (RDMA, shared memory or TCP) to the worker host. There, requests pass through per-database connections, a fair queue and memory admission into the GPU, where K engines verify, decode, merge, drop hidden versions, build, compress and checksum blocks. Output blocks return to the database host's SST builder, which writes and installs SST files. Dashed paths show the CPU fallback and direct offload in process.}
+  \Description{Architecture diagram. On the database host, writes fill the memtable, flushes add level-0 files, and the compaction picker starts a compaction job when level 0 reaches its trigger or a level exceeds its target. The job passes input blocks to our compaction client, a block-transform hook, which sends them over a transport (RDMA, shared memory or TCP) to the worker host. There, requests pass through per-database connections, a fair queue and memory admission into the GPU, where K engines verify, decode, merge, drop hidden versions, build, compress and checksum blocks. Output blocks return to the database host's SST builder, which writes and installs SST files. Dashed paths show the CPU fallback and direct offload in process. Colors mark RocksDB code, our extension inside RocksDB, and our worker process.}
   \label{fig:design}
 \end{figure*}
 
@@ -638,8 +670,10 @@ from the search in Section~\ref{sec:onedb}. Native databases run four client thr
 and offloaded databases eight, on the same four cores. Section~\ref{sec:sizing} explains the
 choice of four engines. Figure~\ref{fig:teaser} and Table~\ref{tab:m5} give the results:
 writes/s per database, the longest drain (\emph{Tail}), the slowest database's p99.9, and
-cost per Equation~\eqref{eq:cost}. Our experiments place all databases on one host
-(Figure~\ref{fig:teaser}a shows the target deployment).
+cost per Equation~\eqref{eq:cost}. Figure~\ref{fig:teaser}a shows the target deployment,
+with thousands of clients, tens of database hosts, and one or more worker hosts. We
+measured one database host, two in one experiment below, and one worker host, and our
+benchmarks generate writes inside each database process in place of remote clients.
 
 \begin{table}[t]
   \centering
