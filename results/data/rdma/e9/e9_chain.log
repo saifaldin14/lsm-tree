@@ -1,0 +1,27 @@
+37ef32b8a6a82cfc26b3c89dc4e7ecff  /tmp/sa29ali/drivers/rdma_campaign-e9b.py
+d461826b64c5fda6e2f90e6142442c32  /tmp/sa29ali/lsm-e16/build/e-cuda/lsm_compaction_server
+f8599040e324ac81e7c746f1e8ac8279  /tmp/sa29ali/lsm-e16/build/e-rdma/lsm_system_bench
+92c4075b9a23a9adfb0cbac51b7cbc67  /tmp/sa29ali/lsm-e16/build/e-rdma/lsm_compaction_server
+== smoke start Fri Dec 18 12:14:42 PM EST 2026
+r11 repetition 1 service-cpu-8 N=4: per-database [1020, 1031, 1034, 1033] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 1 service-gpu N=4: per-database [1031, 1036, 1039, 1037] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 1 native N=4: per-database [858, 857, 857, 854] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+== smoke exit 0 Fri Dec 18 12:16:32 PM EST 2026
+/tmp/sa29ali/runs/e9/smoke/r11-cpu-pool.jsonl: 3 records, bad []
+== main start Fri Dec 18 12:16:32 PM EST 2026
+r11 repetition 1 native N=4: per-database [397, 384, 379, 389] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 1 service-cpu-16 N=4: per-database [828, 835, 837, 836] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 1 service-cpu-24 N=4: per-database [830, 835, 832, 831] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 1 service-cpu-8 N=4: per-database [882, 860, 886, 868] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 1 service-gpu N=4: per-database [786, 791, 796, 794] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 2 service-cpu-16 N=4: per-database [827, 838, 840, 833] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 2 service-cpu-8 N=4: per-database [858, 883, 865, 875] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 2 native N=4: per-database [385, 394, 388, 390] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 2 service-gpu N=4: per-database [789, 790, 789, 794] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 2 service-cpu-24 N=4: per-database [823, 837, 829, 836] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 3 service-cpu-16 N=4: per-database [828, 833, 838, 836] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 3 service-cpu-8 N=4: per-database [874, 851, 857, 863] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 3 native N=4: per-database [393, 390, 387, 402] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 3 service-cpu-24 N=4: per-database [830, 833, 841, 840] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+r11 repetition 3 service-gpu N=4: per-database [788, 790, 798, 797] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0}
+== main exit 0 Fri Dec 18 01:12:20 PM EST 2026

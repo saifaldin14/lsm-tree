@@ -1780,6 +1780,35 @@ LZ4 workloads. 128 B ZSTD 1.34 (1.39), reported, not a gate under the amendment.
 recorded 128 B LZ4 requests, 3 repetitions: K = 1, 0.223-0.224 GiB/s; K = 4, 0.830-0.836 (3.7x;
 bar 3.2x); K = 8, 1.573-1.606 (7.1x; bar 6.4x): **passed**. E9 runs.
 
+**Outcome (written 2026-12-18, after the runs; data `data/rdma/e9/r11-cpu-pool.jsonl` md5
+56ed715727f04311d5c8d138246be616, with the smoke file and `e9_chain.log`; `multiplex/analyze_e9.py`).**
+Smoke test passed; 15 trials, 12:16-13:12, every database exited normally and verified every key, no
+CPU fallbacks. N = 4, medians over 3 blocks, per database:
+
+| Arm | Drain-inclusive writes/s | Window | $/B writes | Client CPU/write | Slowest p99.9 | Longest drain | Worker cores busy | Worker input |
+|---|---|---|---|---|---|---|---|---|
+| native | 389k | 389k | 0.255 | 9.74 us | 11.5 ms | 8.0 s | - | - |
+| GPU worker | 786k | 792k | 0.423 | 4.11 us | 8.9 ms | 1.7 s | 0.78 | 2.41 GiB/s |
+| pool, 8 cores | 744k | 870k | 0.200 | 3.64 us | 10.5 ms | 25.5 s | 7.69 | 1.50 GiB/s |
+| pool, 16 cores | 784k | 834k | 0.253 | 3.86 us | 7.6 ms | 11.9 s | 10.46 | 1.96 GiB/s |
+| pool, 24 cores | 787k | 832k | 0.315 | 3.85 us | 7.9 ms | 11.5 s | 10.47 | 1.95 GiB/s |
+
+- **Y-E9a: not supported.** GPU arm 786k against the 24-core pool's 787k extrapolated to 36 cores
+  (1,181k): 0.67 (bar 1.15). Measured, the 16- and 24-core pools matched the GPU arm (0.997x and
+  1.001x).
+- **Y-E9b: not supported.** The smallest measured pool that matches the GPU arm's rate, 24 cores,
+  costs $0.315 per billion writes against the GPU arm's $0.423 (0.74x); the 16-core pool, at 0.997x
+  the rate, costs $0.253 (0.60x).
+- Not hypothesized: the 8-core pool wrote 0.95x the GPU arm's rate at $0.200, 0.78x native's cost
+  per write, but deferred compaction (longest drain 25.5 s against 1.7 s for the GPU arm). The
+  pools used 10.5 busy cores to serve four databases, the GPU worker 0.78 cores and the GPU. Client
+  CPU per write and p99.9 were similar across all offload arms.
+- Per the decision rule, the paper states that at equal cost a pool of remote CPU cores running
+  RocksDB's own compaction code matches the shared GPU, withdraws the cost claim for the shared
+  GPU against such a pool, and argues for the GPU from what remains measured: rack space (0.78
+  worker cores and one GPU against 10.5 pool cores) and compaction kept current (1.7 s against
+  11.5-25.5 s of leftover compaction).
+
 
 ## Sharing one GPU across databases on durable storage, E10 (registered 2026-12-08, before any E10 run)
 
