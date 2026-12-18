@@ -402,7 +402,34 @@ Figure~\ref{fig:design} traces this request in six steps, alongside \emph{direct
 offload}, which calls the same pipeline inside the database process and serves as a
 control, and the CPU fallback used when the worker fails.
 
-\subsection{Scheduling Requests on Shared GPU Engines}
+\subsection{Sending Blocks to the Worker}
+\label{sec:transports}
+
+Our running request first has to reach the worker. All transports carry the same
+serialized request and reply, so the worker's queue and GPU pipeline
+(Sections~\ref{sec:worker} and~\ref{sec:pipeline}) do not depend on the transport. On one machine,
+\texttt{unix://} sends small control messages over a Unix-domain socket and passes a
+\texttt{memfd} shared-memory region once per connection, so block payloads are never
+copied through the kernel. Across machines, \texttt{rdma://} uses Reliable Connected queue
+pairs set up with \texttt{librdmacm} and moves data with one-sided operations between
+pre-registered, reused buffers.
+
+Across RDMA this takes three steps. In the default push mode, the database
+obtains a worker buffer's address and key, writes the payload with \texttt{RDMA WRITE},
+and signals the worker; pull mode instead lets the worker \texttt{RDMA READ} the
+payload. After the GPU finishes, the worker writes the output blocks into the
+database's reply buffer, asking for a larger buffer first if needed. A final
+\texttt{SEND} announces completion; RC ordering guarantees that it arrives after the
+payload.
+
+
+RDMA meets R5. Push mode moves 128-MiB requests and replies at 91.7\,Gb/s
+(\texttt{ib\_write\_bw}: 92.6\,Gb/s) and costs the client about 0.013 CPU-seconds per
+GiB, against 6.4\,Gb/s and 0.97 CPU-seconds per GiB over TCP. Pull mode is limited by \texttt{RDMA READ} to 35\,Gb/s at
+the same size, which is why push is the default. These measurements used a separate
+pair of lab machines with the same NIC model.
+
+\subsection{Sharing the GPU across Databases}
 \label{sec:worker}
 
 The worker runs one process with one CUDA context. The context owns a fixed pool of
@@ -432,32 +459,6 @@ finishes its in-flight requests up to a configured timeout and refuses new ones,
 can be replaced behind a load balancer without forcing fallbacks. An input checksum or
 parse error does not fall back. It returns a corruption status and fails the
 compaction, so corrupted data is never silently rewritten (R2).
-
-\subsection{Shared-Memory, TCP, and RDMA Transports}
-\label{sec:transports}
-
-All transports carry the same serialized request and reply, so the queue and the GPU
-pipeline do not depend on the transport. On one machine,
-\texttt{unix://} sends small control messages over a Unix-domain socket and passes a
-\texttt{memfd} shared-memory region once per connection, so block payloads are never
-copied through the kernel. Across machines, \texttt{rdma://} uses Reliable Connected queue
-pairs set up with \texttt{librdmacm} and moves data with one-sided operations between
-pre-registered, reused buffers.
-
-Our running request crosses RDMA in three steps. In the default push mode, the database
-obtains a worker buffer's address and key, writes the payload with \texttt{RDMA WRITE},
-and signals the worker; pull mode instead lets the worker \texttt{RDMA READ} the
-payload. After the GPU finishes, the worker writes the output blocks into the
-database's reply buffer, asking for a larger buffer first if needed. A final
-\texttt{SEND} announces completion; RC ordering guarantees that it arrives after the
-payload.
-
-
-RDMA meets R5. Push mode moves 128-MiB requests and replies at 91.7\,Gb/s
-(\texttt{ib\_write\_bw}: 92.6\,Gb/s) and costs the client about 0.013 CPU-seconds per
-GiB, against 6.4\,Gb/s and 0.97 CPU-seconds per GiB over TCP. Pull mode is limited by \texttt{RDMA READ} to 35\,Gb/s at
-the same size, which is why push is the default. These measurements used a separate
-pair of lab machines with the same NIC model.
 
 \subsection{The Compaction Pipeline on the GPU}
 \label{sec:pipeline}
