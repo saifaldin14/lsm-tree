@@ -477,6 +477,11 @@ R9_FLAGS = {
     # E13: native RocksDB on 8 cores per database, its tuned 8-core settings (configs/system/v3-headline.json).
     "native-8core": {"threads": 16, "subcompactions": 8, "pipelined-write": False, "adaptive-yield": False,
                      "background-jobs": 8, "batch-size": 100, "disable-wal": True, "allow-fallocate": False},
+    # E19: native RocksDB on 16 cores (configs/system/v3-headline.json) and on 32 cores (shared-mps/native32).
+    "native-16core": {"threads": 32, "subcompactions": 16, "pipelined-write": True, "adaptive-yield": False,
+                      "background-jobs": 16, "batch-size": 100, "disable-wal": True, "allow-fallocate": False},
+    "native-32core": {"threads": 64, "subcompactions": 32, "pipelined-write": True, "adaptive-yield": False,
+                      "background-jobs": 32, "batch-size": 100, "disable-wal": True, "allow-fallocate": False},
 }
 
 # E12 service arms (PREREGISTRATION.md): client environment and extra benchmark flags of each.
@@ -522,8 +527,10 @@ def database_run_lines(cluster: Cluster, scratch: str, n: int, env: str, mode: s
     lines = [f"set -u; D={shlex.quote(f'{scratch}/r9')}", ": > $D/pids; SUBS=''"]
     for index in range(n):
         cores, node = slots[index]
+        # A slot spanning NUMA nodes ("0,1", E19) interleaves its memory across them.
+        memory = f"--interleave={node}" if "," in str(node) else f"--preferred={node}"
         # numactl execs the benchmark, so $! inside the subshell is the benchmark's own PID.
-        lines.append(f"(LSM_TENANT=db{index} {env} numactl --physcpubind={cores} --preferred={node} "
+        lines.append(f"(LSM_TENANT=db{index} {env} numactl --physcpubind={cores} {memory} "
                      f"{cluster.build}/lsm_system_bench --phase run --mode {mode} --dir $D/db{index} "
                      f"--records {records} --warmup-seconds {seconds[0]} --duration-seconds {seconds[1]} "
                      f"{options} > $D/db{index}.json 2> $D/db{index}.err & echo $! >> $D/pids; wait $!; "
@@ -568,7 +575,8 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                   db_scratch: str | None = None, wal: bool = False, l0_triggers: list[int] | None = None,
                   min_free_gb: int = 0, arms: list[str] | None = None,
                   native8_counts: list[int] | None = None, golden_scratch: str | None = None,
-                  extra_flags: dict | None = None, design_flags: dict | None = None) -> None:
+                  extra_flags: dict | None = None, design_flags: dict | None = None,
+                  wide_counts: dict[int, list[int]] | None = None, service_slots: str = "db_slots") -> None:
     """Several databases on the client machine sharing one remote GPU compaction server over RDMA
     (PREREGISTRATION.md, GPU multiplexing, M2; capacity curve, M5). The client's "db_slots" lists
     [cores, node] for each database in order; the server is restarted for every trial. With
@@ -586,7 +594,9 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
     extra_flags are benchmark flags applied to every arm last (E3's YCSB A and direct I/O).
     design_flags maps a design name to benchmark flags applied to that design only, before extra_flags
     (E16: each design at its own tuned settings in the same blocks). native_counts [] runs no native
-    RocksDB arm."""
+    RocksDB arm. wide_counts {C: counts} adds native RocksDB on C cores per database (design "native-Ccore",
+    flags R9_FLAGS["native-Ccore"], the client's "db_slots_C"; E19); service_slots names the slot list for the
+    service arms (E19: "db_slots_16")."""
     c, g = cluster.config["client"], cluster.config["gpu"]
     gpu_build = g.get("build", cluster.build)
     scratch = db_scratch or cluster.config["scratch"]
@@ -608,6 +618,7 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
         base = [(design, n) for n in counts for design in services]
         base += [("native", n) for n in (native_counts if native_counts is not None else sorted({counts[0], counts[-1]}))]
         base += [("native-8core", n) for n in (native8_counts or [])]
+        base += [(f"native-{c}core", n) for c, ns in sorted((wide_counts or {}).items()) for n in ns]
         if rates:
             order = [(d, n, r) for d, n in base for r in rates]
             order += [(d, n, r) for d, n in base if d != "native" for r in (service_only_rates or [])]
@@ -628,7 +639,7 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
             log = "/tmp/lsm-r9-server.log"
             sampler_log = "/tmp/lsm-r9-gpu.csv"
             try:
-                env, mode, flags = "", "native_cpu", R9_FLAGS["native-8core" if design == "native-8core" else "native"]
+                env, mode, flags = "", "native_cpu", R9_FLAGS[design if design in R9_FLAGS else "native"]
                 if not design.startswith("native"):
                     policy = design.split("-")[1]
                     server = cluster.start(g["host"], f"{GPU_SERVER_ENV} {server_env} LSM_SCHEDULER_LOG=1 {pin(g)} {gpu_build}/"
@@ -657,7 +668,8 @@ def experiment_r9(cluster: Cluster, out: Path, repetitions: int, records: int, s
                 options = " ".join(f"--{k} {str(v).lower() if isinstance(v, bool) else v}" for k, v in flags.items())
                 copy = database_copy_lines(scratch, golden, n, min_free_gb)
                 lines = database_run_lines(cluster, scratch, n, env, mode, options, records, seconds, min_free_gb,
-                                           "db_slots_8" if design == "native-8core" else "db_slots")
+                                           f"db_slots_{design[7:-4]}" if design.endswith("core") else
+                                           ("db_slots" if design == "native" else service_slots))
                 # With the free-space guard (E10), a refused or stopped trial is recorded, not raised.
                 guarded = min_free_gb > 0
                 if gpu_telemetry and server:
@@ -1038,6 +1050,8 @@ def main() -> int:
     parser.add_argument("--golden-scratch", help="r9: directory for the golden database only (E3)")
     parser.add_argument("--extra-flags", help="r9: JSON object of benchmark flags applied to every arm (E3)")
     parser.add_argument("--design-flags", help="r9: JSON object {design: flags} applied to that design only (E16)")
+    parser.add_argument("--wide-counts", help="r9: native RocksDB on C cores per database, 'C:n,n;C:n' (E19)")
+    parser.add_argument("--service-slots", default="db_slots", help="r9: client slot list for service arms (E19)")
     arguments = parser.parse_args()
     cluster = Cluster(json.loads(arguments.hosts.read_text()))
     arguments.out.mkdir(parents=True, exist_ok=True)
@@ -1062,7 +1076,9 @@ def main() -> int:
                       arguments.min_free_gb, arguments.arms.split(",") if arguments.arms else None,
                       [int(n) for n in arguments.native8_counts.split(",")] if arguments.native8_counts else None,
                       arguments.golden_scratch, json.loads(arguments.extra_flags) if arguments.extra_flags else None,
-                      json.loads(arguments.design_flags) if arguments.design_flags else None)
+                      json.loads(arguments.design_flags) if arguments.design_flags else None,
+                      {int(c): [int(n) for n in ns.split(",")] for c, ns in (part.split(":") for part in arguments.wide_counts.split(";"))}
+                      if arguments.wide_counts else None, arguments.service_slots)
     elif arguments.experiment == "r10":
         experiment_r10(cluster, arguments.out, arguments.repetitions or 3, arguments.records,
                        (arguments.warmup_seconds, arguments.duration_seconds), arguments.instances,

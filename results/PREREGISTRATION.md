@@ -2545,6 +2545,64 @@ CPU fallback, no guard event. Medians over 3 blocks, N = 8:
 - Per the decision rule, native's write-tuned shape stays the cost baseline in every workload: in
   memory with Bloom filters, a large level 0 cost native's reads at most 15% at p99.
 
+## Large databases sharing one GPU, E19 (registered 2026-12-17, before any E19 trial)
+
+The cost advantage measured so far is for one 16-core database with its own GPU (the A6000 host,
+priced as an L40S): 1.42x the writes of RocksDB's fastest configuration (32 cores) at 23% lower cost
+per write. E19 asks whether that advantage holds when two or three such databases share one GPU over
+RDMA, priced as the RTX PRO 6000 ($3.0061/h).
+
+- **Hosts and builds:** E16's (f5e4af7; databases on pyke, worker on malphite, K = 4). Hosts file
+  `rdma-hosts-e19.json`: `rdma-hosts-e16.json` with scratch `/dev/shm/sa29ali` (the existing 50 M-key
+  golden) and two slot lists. `db_slots_16` is 0-15 (node 0), 24-39 (node 1), 16-23,40-47 (both
+  nodes, memory interleaved); `db_slots_32` is 0-15,24-39 (both nodes, interleaved, as zyra's 32-core
+  runs used `--membind=0,1`). The third 16-core database and the 32-core database span both NUMA
+  nodes. Driver at this commit: native arms on C cores (`--wide-counts`, design `native-Ccore`),
+  `--service-slots`, and memory interleaving for a slot that spans nodes.
+- **Workload:** 50 M keys, in memory, LZ4, WAL off, batches of 100, 30 s plus 120 s, drain, every key
+  verified, GPU telemetry, free-space guard 3 GB; server `LSM_RDMA_SERVER_BUDGET_MB=32768
+  LSM_RDMA_CACHE_MB=16384`.
+- **Shape:** RocksDB's default level-0 shape (no trigger flags) for every arm, as in the
+  large-database result. Known from earlier runs: at 32 cores trigger 8 lowered native to 1.41M
+  writes/s; at 4 cores a trigger of 24 raised native 45% (E16). Triggers 16 and 24 are not tested at
+  16 or 32 cores.
+- **Arms:**
+  - `service-fair` on 16 cores per database (`--service-slots db_slots_16`), at N in {1, 2, 3}, with
+    the tuned 16-core settings of our design (`configs/system/v3-headline.json`: 32 threads,
+    4 subcompactions, pipelined writes, 16 background jobs; `--design-flags`). Each database gets
+    `LSM_REMOTE_CONNECTIONS=16 LSM_RDMA_CACHE_MB=16384` (4 connections and 4 GiB per 4 cores, as in
+    every earlier run).
+  - `native-16core` at N in {2, 3} (tuned 16-core settings, v3-headline) and `native-32core` at
+    N = 1 (tuned 32-core settings, `shared-mps/native32`: 64 threads, 32 subcompactions, 32
+    background jobs).
+- **Blocks:** 3, arms and N shuffled (seed 3600 + block). Smoke test first (1 M keys, every arm at
+  its smallest N, `smoke_ok.py`); if it fails, E19 does not run. Script `rdma/queue/e19_chain.sh`.
+- **Cost:** Equation 1: a native database pays its cores; a shared database its 16 cores plus 1/N of
+  the GPU and the worker's 4 cores ($1.428/h plus $3.363/h / N).
+- **Reported:** as E16 (drain-inclusive and window writes/s per database, cost per billion writes,
+  client CPU per write, slowest p99.9, longest drain, write amplification, GPU busy, worker input
+  GiB/s, fallbacks, verification), and the break-even GPU price against each native arm.
+
+Hypotheses (medians over blocks, drain-inclusive):
+
+- **Y-E19a (cost against RocksDB's fastest configuration):** the lower of `service-fair`'s costs per
+  billion writes at N = 2 and 3 is at most `native-32core`'s.
+- **Y-E19b (cost against equal cores):** the lower of `service-fair`'s costs at N = 2 and 3 is at most
+  the lower of `native-16core`'s at N = 2 and 3.
+- **Y-E19c (throughput):** at N = 2, `service-fair`'s writes/s per database is at least
+  `native-32core`'s.
+- **Prediction, not evidence:** from E16's tuning block at the default shape, the GPU handles about
+  6.4M writes/s in total, so at N = 3 three 16-core databases near 2M writes/s each would saturate
+  it. At about 2M writes/s per database the shared cost is about $0.33-0.35 per billion writes
+  against roughly $0.50 for 32-core and $0.31 for 16-core RocksDB (earlier zyra numbers), so we
+  expect Y-E19a and Y-E19c to hold and Y-E19b to be decided within about 10%.
+
+**Decision rule.** Reported whatever the outcome. If Y-E19a and Y-E19c hold, the paper may state that
+databases needing more write throughput than RocksDB reaches on 32 cores can share one GPU over RDMA,
+each writing faster than 32-core RocksDB at lower cost per write, at RocksDB's default shape. If
+Y-E19b fails, the paper must also state that 16-core RocksDB costs less per write for databases
+whose rate it reaches. If Y-E19a fails, the paper makes no cost claim for sharing.
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
