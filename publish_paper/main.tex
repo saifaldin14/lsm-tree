@@ -163,7 +163,8 @@ Earlier accelerated compaction systems serve one database and stop short of the 
 pipeline. LUDA, gLSM, gParaKV, and an MSST'24 design move parts of LevelDB compaction,
 such as merging or block building, onto a GPU~\cite{luda2020,glsm2024,gparakv2025,zhou2024msst},
 and an FPGA design pipelines merges inside X-Engine~\cite{fpga2020}. None of them
-reports compressing output blocks on the GPU or sharing one device across databases. CaaS-LSM shares stateless workers across
+reports compressing output blocks on the GPU or sharing one device across databases
+(Table~\ref{tab:related}). CaaS-LSM shares stateless workers across
 RocksDB databases, but on CPUs~\cite{caaslsm2024}. We rebuilt the earlier GPU and FPGA
 stage placements inside RocksDB~11.8 on the same hardware. Leaving compression on the
 host costs 2.6--6.5$\times$ more host CPU per GiB, and full offload writes 1.30$\times$
@@ -297,36 +298,6 @@ the measurement that shows it.
   \end{tabular}
 \end{table}
 
-Table~\ref{tab:related} compares earlier compaction offload systems on the stages they
-remove from the database machine (\yes) or keep on it (\no) and on sharing; --- marks a stage
-a system does not perform, \nd{} one its paper does not report, and sep.\ key--value
-separation. No GPU design in the table reports
-compressing output blocks on the GPU or sharing one GPU across databases;
-CaaS-LSM shares stateless workers across databases but runs compaction on remote
-CPUs.
-
-\begin{table}[t]
-  \centering
-  \footnotesize
-  \setlength{\tabcolsep}{2.5pt}
-  \caption{Compaction offload in prior systems.}
-  \label{tab:related}
-  \begin{tabular}{@{}lllcccc@{}}
-    \toprule
-    System & Engine & Device & Merge & Comp. & Values & Shared \\
-    \midrule
-    Zhang et al.~\cite{fpga2020}      & X-Engine & FPGA        & \yes & \nd  & inline        & \no \\
-    Sun et al.~\cite{fpgacompaction2020} & LevelDB & FPGA     & \yes & \yes & inline      & \no \\
-    LUDA~\cite{luda2020}              & LevelDB  & GPU         & \no  & ---  & inline      & \no \\
-    MSST'24~\cite{zhou2024msst}       & LevelDB  & GPU         & \yes & \nd  & inline      & \no \\
-    gLSM~\cite{glsm2024}              & LevelDB  & GPU         & \yes & \nd  & inline      & \no \\
-    gParaKV~\cite{gparakv2025}        & LevelDB  & GPU         & \yes & \nd  & sep.        & \no \\
-    D$^2$Comp~\cite{d2comp2024}       & RocksDB  & DPU         & \yes & \yes & \nd         & \nd \\
-    CaaS-LSM~\cite{caaslsm2024}       & RocksDB  & remote CPU & \yes & \yes & inline      & \yes \\
-    \textbf{Ours}                     & RocksDB  & GPU         & \yes & \yes & inline      & \yes \\
-    \bottomrule
-  \end{tabular}
-\end{table}
 
 \begin{figure*}[t]
   \centering
@@ -422,7 +393,9 @@ return output blocks, so the worker needs only a network connection. RocksDB sen
 subcompaction as one request through a block-transform interface that our patch adds.
 
 We follow one request through the system. One of eight four-core databases on a
-database machine runs an L0-to-L1 subcompaction of LZ4-compressed blocks. RocksDB reads
+database machine flushes a memtable, level~0 reaches its compaction trigger, and
+RocksDB's compaction picker starts an L0-to-L1 compaction split into subcompactions.
+One subcompaction of LZ4-compressed blocks is our request. RocksDB reads
 the overlapping input blocks, sends them to the worker over RDMA, and receives
 compressed output blocks that it assembles into SSTs and installs.
 Figure~\ref{fig:design} traces this request in six steps, alongside \emph{direct
@@ -436,9 +409,8 @@ The worker runs one process with one CUDA context. The context owns a fixed pool
 GPU \emph{engines}, each a CUDA stream with reusable host and device buffers, so
 databases share device memory without per-process context overhead. Our running
 request joins a central queue with requests from the other databases. The queue
-supports three policies: arrival order (FIFO), fair queuing across databases charged
-by input bytes, and stall-first, which promotes requests that can unblock a stalled
-writer ahead of fair queuing (R3).
+orders requests by arrival (FIFO) or by fair queuing across databases, charged by
+input bytes (R3).
 
 \paragraph{Admission by estimated GPU memory.}
 A request's device buffers grow with its input size. Before the request starts, an
@@ -485,10 +457,7 @@ RDMA meets R5. Push mode moves 128-MiB requests and replies at 91.7\,Gb/s
 (\texttt{ib\_write\_bw}: 92.6\,Gb/s) and costs the client about 0.013 CPU-seconds per
 GiB, against 6.4\,Gb/s and 0.97 CPU-seconds per GiB over TCP. Pull mode is limited by \texttt{RDMA READ} to 35\,Gb/s at
 the same size, which is why push is the default. These measurements used a separate
-pair of lab machines with the same NIC model. By default, a database waits on an RDMA
-completion channel rather than busy-polling, abandons a connection after 120\,s
-without progress, and opens two concurrent connections; our multi-database and remote
-experiments use four.
+pair of lab machines with the same NIC model.
 
 \subsection{The Compaction Pipeline on the GPU}
 \label{sec:pipeline}
@@ -575,7 +544,9 @@ Section~\ref{sec:limitations} discusses shapes tuned for writes. Each database p
 is pinned to its own physical cores within one NUMA node, except a 32-core database and
 the third 16-core database in Section~\ref{sec:large}, which span both nodes with
 interleaved memory; in same-machine runs, the four cores reserved for the worker stay idle in
-the other arms, so databases always receive the same cores. Trials run in shuffled
+the other arms, so databases always receive the same cores. An offloaded database opens
+one connection to the worker per core, four on four cores and 16 on 16, and each
+connection carries one compaction request at a time. Trials run in shuffled
 blocks with a 30\,s warm-up and a 120\,s measurement window, followed by a full
 compaction drain and verification of all 50 million keys. Direct-offload storage and
 workload runs use longer windows, given with their results. We report medians of three
@@ -1122,6 +1093,29 @@ eight four-core databases sharing a GPU match native RocksDB's cost per write wh
 GPU costs \$2.47 per hour, and two or three 16-core databases stay cheaper than 32-core
 native RocksDB up to \$4.26--4.95 per hour.
 
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2.5pt}
+  \caption{Compaction offload in prior systems.}
+  \label{tab:related}
+  \begin{tabular}{@{}lllcccc@{}}
+    \toprule
+    System & Engine & Device & Merge & Comp. & Values & Shared \\
+    \midrule
+    Zhang et al.~\cite{fpga2020}      & X-Engine & FPGA        & \yes & \nd  & inline        & \no \\
+    Sun et al.~\cite{fpgacompaction2020} & LevelDB & FPGA     & \yes & \yes & inline      & \no \\
+    LUDA~\cite{luda2020}              & LevelDB  & GPU         & \no  & ---  & inline      & \no \\
+    MSST'24~\cite{zhou2024msst}       & LevelDB  & GPU         & \yes & \nd  & inline      & \no \\
+    gLSM~\cite{glsm2024}              & LevelDB  & GPU         & \yes & \nd  & inline      & \no \\
+    gParaKV~\cite{gparakv2025}        & LevelDB  & GPU         & \yes & \nd  & sep.        & \no \\
+    D$^2$Comp~\cite{d2comp2024}       & RocksDB  & DPU         & \yes & \yes & \nd         & \nd \\
+    CaaS-LSM~\cite{caaslsm2024}       & RocksDB  & remote CPU & \yes & \yes & inline      & \yes \\
+    \textbf{Ours}                     & RocksDB  & GPU         & \yes & \yes & inline      & \yes \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
 \section{Related Work}
 \label{sec:related}
 
@@ -1138,7 +1132,10 @@ adaptive router, and our RDMA baseline is native RocksDB rather than a tuned rem
 pool.
 
 \paragraph{Accelerated compaction.}
-Table~\ref{tab:related} summarizes this line of work. FPGA designs pipeline merges
+Table~\ref{tab:related} summarizes this line of work by the compaction stages each
+system removes from the database machine (\yes) or keeps on it (\no) and by sharing;
+--- marks a stage a system does not perform, \nd{} one its paper does not report, and
+sep.\ key--value separation. FPGA designs pipeline merges
 inside X-Engine~\cite{fpga2020} or, in LevelDB, send only keys through the hardware
 comparator and compress output with Snappy on the FPGA~\cite{fpgacompaction2020}.
 Kirin embeds learned-index training into compaction on computational storage
