@@ -46,7 +46,7 @@ write, at a modeled hardware cost per write 9.5\% above native RocksDB's. At the
 offered load, 90\% of native RocksDB's rate, the slowest shared database's p99.9 write
 latency was 48\,ms, against 1.34\,s for native RocksDB. With two and three 16-core
 databases sharing the GPU, each wrote 1.31$\times$ and 1.12$\times$ as fast as native
-RocksDB on 32 cores, its fastest configuration on our host, at 17\% and 20\% lower cost
+RocksDB on 32 cores, its fastest configuration on our database machine, at 17\% and 20\% lower cost
 per write; native RocksDB on 16 cores costs less for databases that its throughput
 serves. The gains apply to write-heavy databases limited by compaction CPU. Read-only
 and scan workloads stay within 8\% of native RocksDB, and over TCP the network limits
@@ -72,9 +72,9 @@ throughput.
       \node[draw, rounded corners=1.5pt, fill=gray!12, align=center, minimum width=0.95cm,
             minimum height=1.3cm] (cl) at (0.45,0.85) {Clients};
       \node[mult, above=1pt of cl] {$\times$1000s};
-      % database host
+      % database machine
       \fill[gray!5, tier] (1.25,-0.25) rectangle (4.85,2.35);
-      \node[anchor=north west, font=\scriptsize\bfseries] at (1.3,2.33) {Database host};
+      \node[anchor=north west, font=\scriptsize\bfseries] at (1.3,2.33) {Database machine};
       \node[mult, anchor=north east] at (4.8,2.31) {$\times$10s};
       \draw[rounded corners=2pt, fill=white] (1.4,-0.12) rectangle (4.7,1.95);
       \node[anchor=north west, font=\tiny] at (1.43,1.93) {Database server};
@@ -85,9 +85,9 @@ throughput.
       \draw[flow] (fg.east |- cj.west) -- node[below, font=\tiny, align=center] {L0 $\geq$\\trigger} (cj.west);
       \draw[flow] (cj) -- (cc);
       \draw[both] (cl.east) -- (1.4,0.85);
-      % worker host
+      % worker machine
       \fill[gray!5, tier] (5.5,-0.25) rectangle (7.6,2.35);
-      \node[anchor=north west, font=\scriptsize\bfseries] at (5.55,2.33) {Worker host};
+      \node[anchor=north west, font=\scriptsize\bfseries] at (5.55,2.33) {Worker machine};
       \node[mult, anchor=north east] at (7.55,2.31) {$\times$1+};
       \node[worker, text width=1.6cm, minimum height=1.55cm] (w) at (6.55,0.85)
         {Shared GPU\\worker\\[1pt]{\tiny fair queue,\\memory admission,\\full block pipeline}};
@@ -101,7 +101,7 @@ throughput.
       \node[anchor=west, font=\tiny] at (l3.east) {Our worker};
     \end{tikzpicture}\\[2pt]
     {\small (a) Target deployment}
-    \Description{Diagram of the target deployment. Thousands of clients send requests to tens of database hosts, each running a database server that embeds N RocksDB databases. Inside each database, reads, writes and flushes feed the compaction scheduler, which starts a compaction when level 0 reaches its trigger and hands it to our compaction client. The client exchanges blocks over RDMA with a shared GPU worker on one or more worker hosts. Colors mark unmodified RocksDB, our extension and our worker. To the right, line and bar charts of per-database throughput and GPU utilization for one to eight databases.}
+    \Description{Diagram of the target deployment. Thousands of clients send requests to tens of database machines, each running a database server that embeds N RocksDB databases. Inside each database, reads, writes and flushes feed the compaction scheduler, which starts a compaction when level 0 reaches its trigger and hands it to our compaction client. The client exchanges blocks over RDMA with a shared GPU worker on one or more worker machines. Colors mark unmodified RocksDB, our extension and our worker. To the right, line and bar charts of per-database throughput and GPU utilization for one to eight databases.}
   \end{minipage}\hfill
   \begin{minipage}[b]{0.54\textwidth}
     \centering
@@ -127,7 +127,7 @@ is expensive. In Nutanix production workloads, compaction consumed up to 45\% of
 CPU at peak times~\cite{triad2017}, and RubbleDB measured up to 72\% of CPU cycles in
 RocksDB~\cite{rubbledb2023}. When compaction falls behind, the engine throttles or
 stalls incoming writes~\cite{dong2021rocksdb,silk2019,adoc2023}. Operators run
-thousands of such databases on shared servers~\cite{caaslsm2024}, so compaction CPU
+thousands of such databases on shared machines~\cite{caaslsm2024}, so compaction CPU
 is a fleet-wide cost.
 
 A GPU can take over most of this work. On an RTX A6000, one GPU compacts as fast as
@@ -140,7 +140,7 @@ dedicated GPU pays off only for a database that needs more throughput than its C
 cores can deliver.
 
 We therefore treat the GPU as a shared resource of the rack. Many RocksDB databases,
-on many hosts, send their compaction work to one GPU worker over RDMA
+on many machines, send their compaction work to one GPU worker over RDMA
 (Figure~\ref{fig:teaser}a). Sharing raises the GPU's utilization, but a shared
 worker also has to meet the requirements of a production fleet
 (Section~\ref{sec:requirements}). It has to leave RocksDB's files and recovery
@@ -180,7 +180,7 @@ throughput of native RocksDB on the same cores, counted through compaction drain
 CPU. The modeled hardware cost per write was 9.5\% above native RocksDB's at RocksDB's
 default level-0 settings.
 
-Sharing also pays for databases that outgrow CPU scaling. On our 48-core database host,
+Sharing also pays for databases that outgrow CPU scaling. On our 48-core database machine,
 native RocksDB reached at most 2.04M writes/s per database, on 32 cores. Two 16-core
 databases sharing the GPU each wrote 2.67M writes/s, 1.31$\times$ as fast, at a modeled
 cost per write 17\% lower and with 8.8$\times$ lower p99.9 write latency; with three
@@ -248,7 +248,7 @@ used 2.1 of the 3.2 busy cores (65\%). The client threads that accept writes rec
 A GPU finishes each subcompaction quickly, so one database's compaction work occupies
 it only briefly; one four-core database kept the Blackwell GPU busy 19\% of the time
 (Section~\ref{sec:pays}). Fleets run thousands of databases on hundreds of
-servers~\cite{caaslsm2024}, each with a fraction of a server. A GPU's cost per write
+machines~\cite{caaslsm2024}, each with a fraction of a machine. A GPU's cost per write
 falls to that of CPU cores only when many such databases keep it busy, or when one
 database needs more write throughput than CPU cores can deliver
 (Section~\ref{sec:large}).
@@ -298,7 +298,7 @@ the measurement that shows it.
 \end{table}
 
 Table~\ref{tab:related} compares earlier compaction offload systems on the stages they
-remove from the database host (\yes) or keep on it (\no) and on sharing; --- marks a stage
+remove from the database machine (\yes) or keep on it (\no) and on sharing; --- marks a stage
 a system does not perform, \nd{} one its paper does not report, and sep.\ key--value
 separation. No GPU design in the table reports
 compressing output blocks on the GPU or sharing one GPU across databases;
@@ -345,9 +345,9 @@ CPUs.
       title/.style={font=\footnotesize\bfseries, anchor=north west},
       note/.style={font=\scriptsize, align=center, text=black!80},
     ]
-    % ---------------- database host ----------------
+    % ---------------- database machine ----------------
     \fill[gray!5, host] (0,0) rectangle (6.1,6.45);
-    \node[title] at (0.1,6.4) {Database host};
+    \node[title] at (0.1,6.4) {Database machine};
     \node[note, anchor=north east] at (6.0,6.4) {$N$ RocksDB processes};
     % how compaction starts
     \node[comp, fill=blue!10, text width=1.3cm, minimum height=0.8cm] (wr) at (0.85,5.35) {Writes\\[-1pt]{\scriptsize WAL, memtable}};
@@ -372,9 +372,9 @@ CPUs.
     \fill[black!5, rounded corners=3pt] (6.4,0) rectangle (8.75,6.45);
     \node[note, font=\scriptsize\bfseries] at (7.575,6.15) {Transport};
     \node[note] at (7.575,2.75) {\texttt{rdma://}\\RDMA WRITE push\\[3pt]\texttt{unix://}\\shared memory\\[3pt]\texttt{tcp://}};
-    % ---------------- worker host ----------------
+    % ---------------- worker machine ----------------
     \fill[gray!5, host] (9.05,0) rectangle (17.8,6.45);
-    \node[title] at (9.15,6.4) {Worker host};
+    \node[title] at (9.15,6.4) {Worker machine};
     \fill[orange!14, draw=black!55, rounded corners=3pt, line width=0.5pt] (9.2,0.15) rectangle (17.65,5.85);
     \node[title, font=\scriptsize\bfseries] at (9.27,5.8) {Worker process};
     \node[note, anchor=north east] at (17.55,5.8) {stateless; one CUDA context};
@@ -404,7 +404,7 @@ CPUs.
     }
   \end{tikzpicture}
   \caption{Architecture and the path of one subcompaction.}
-  \Description{Architecture diagram. On the database host, writes fill the memtable, flushes add level-0 files, and the compaction picker starts a compaction job when level 0 reaches its trigger or a level exceeds its target. The job passes input blocks to our compaction client, a block-transform hook, which sends them over a transport (RDMA, shared memory or TCP) to the worker host. There, requests pass through per-database connections, a fair queue and memory admission into the GPU, where K engines verify, decode, merge, drop hidden versions, build, compress and checksum blocks. Output blocks return to the database host's SST builder, which writes and installs SST files. Dashed paths show the CPU fallback and direct offload in process. Colors mark RocksDB code, our extension inside RocksDB, and our worker process.}
+  \Description{Architecture diagram. On the database machine, writes fill the memtable, flushes add level-0 files, and the compaction picker starts a compaction job when level 0 reaches its trigger or a level exceeds its target. The job passes input blocks to our compaction client, a block-transform hook, which sends them over a transport (RDMA, shared memory or TCP) to the worker machine. There, requests pass through per-database connections, a fair queue and memory admission into the GPU, where K engines verify, decode, merge, drop hidden versions, build, compress and checksum blocks. Output blocks return to the database machine's SST builder, which writes and installs SST files. Dashed paths show the CPU fallback and direct offload in process. Colors mark RocksDB code, our extension inside RocksDB, and our worker process.}
   \label{fig:design}
 \end{figure*}
 
@@ -422,7 +422,7 @@ return output blocks, so the worker needs only a network connection. RocksDB sen
 subcompaction as one request through a block-transform interface that our patch adds.
 
 We follow one request through the system. One of eight four-core databases on a
-database host runs an L0-to-L1 subcompaction of LZ4-compressed blocks. RocksDB reads
+database machine runs an L0-to-L1 subcompaction of LZ4-compressed blocks. RocksDB reads
 the overlapping input blocks, sends them to the worker over RDMA, and receives
 compressed output blocks that it assembles into SSTs and installs.
 Figure~\ref{fig:design} traces this request in six steps, alongside \emph{direct
@@ -447,7 +447,7 @@ size. When a budget is set, the request runs only if its estimate fits beside th
 requests already running; an idle worker always admits one request, so large
 subcompactions never deadlock. Because the estimate is not a reservation, an
 allocation can still fail. The worker then frees cached buffers on idle engines and
-requeues the request, up to eight times, before returning an error. On RDMA hosts, a
+requeues the request, up to eight times, before returning an error. Over RDMA, a
 byte cap limits registered host buffers, and a second cap on in-flight request buffers
 applies backpressure until earlier replies drain (R3).
 
@@ -465,10 +465,10 @@ compaction, so corrupted data is never silently rewritten (R2).
 \label{sec:transports}
 
 All transports carry the same serialized request and reply, so the queue and the GPU
-pipeline do not depend on the transport. On one host,
+pipeline do not depend on the transport. On one machine,
 \texttt{unix://} sends small control messages over a Unix-domain socket and passes a
 \texttt{memfd} shared-memory region once per connection, so block payloads are never
-copied through the kernel. Across hosts, \texttt{rdma://} uses Reliable Connected queue
+copied through the kernel. Across machines, \texttt{rdma://} uses Reliable Connected queue
 pairs set up with \texttt{librdmacm} and moves data with one-sided operations between
 pre-registered, reused buffers.
 
@@ -485,7 +485,7 @@ RDMA meets R5. Push mode moves 128-MiB requests and replies at 91.7\,Gb/s
 (\texttt{ib\_write\_bw}: 92.6\,Gb/s) and costs the client about 0.013 CPU-seconds per
 GiB, against 6.4\,Gb/s and 0.97 CPU-seconds per GiB over TCP. Pull mode is limited by \texttt{RDMA READ} to 35\,Gb/s at
 the same size, which is why push is the default. These measurements used a separate
-pair of lab hosts with the same NIC model. By default, a database waits on an RDMA
+pair of lab machines with the same NIC model. By default, a database waits on an RDMA
 completion channel rather than busy-polling, abandons a connection after 120\,s
 without progress, and opens two concurrent connections; our multi-database and remote
 experiments use four.
@@ -526,7 +526,7 @@ finished blocks, each block's first and last keys, and the filter hashes.
 \subsection{Assembling and Installing SSTs in RocksDB}
 \label{sec:ssts}
 
-Back on the database host, RocksDB applies its own file-size policy to the blocks of
+Back on the database machine, RocksDB applies its own file-size policy to the blocks of
 our running request and cuts SST files between user keys. The GPU leaves a five-byte gap after each
 block for the block trailer. Once RocksDB knows the file and offset, it fills in the
 block type and, for format version~6, adds the file and offset context to the
@@ -552,18 +552,18 @@ and a worker that crashes mid-run.
 \section{Experimental Setup and Cost Model}
 \label{sec:setup}
 
-\paragraph{Database host, worker hosts, and links.}
-The sharing studies run RocksDB on a database host with two 24-core Intel Xeon Gold
+\paragraph{Database machine, worker machines, and links.}
+The sharing studies run RocksDB on a database machine with two 24-core Intel Xeon Gold
 5220R sockets (48 physical cores, one NUMA node each), alternating databases across the
 nodes. Its databases live in 94\,GB of memory-backed storage (\texttt{/dev/shm}) or, in
 the durable runs, on its one NVMe drive (Intel SSDPELKX010T8, shared with the operating
 system). A 100-Gb/s RoCE link (ConnectX-6 Dx, 92\,Gb/s measured) connects it to a
-worker host with a 10-core Intel Xeon Silver 4210R, an NVIDIA RTX PRO 6000 Blackwell
-Max-Q Workstation Edition (96\,GiB), and a 477\,GB NVMe drive. Same-host, isolation,
+worker machine with a 10-core Intel Xeon Silver 4210R, an NVIDIA RTX PRO 6000 Blackwell
+Max-Q Workstation Edition (96\,GiB), and a 477\,GB NVMe drive. Same-machine, isolation,
 stage-placement, workload, and SATA experiments run on a four-socket Intel Xeon Gold
-5220 server with an NVIDIA RTX A6000 (48\,GiB), 94\,GB of memory-backed storage, and a
-SATA SSD. The TCP study links the database host over our lab network to the RTX A6000
-host and a separate CPU host.
+5220 machine with an NVIDIA RTX A6000 (48\,GiB), 94\,GB of memory-backed storage, and a
+SATA SSD. The TCP study links the database machine over our lab network to the RTX A6000
+machine and a separate CPU machine.
 
 \paragraph{Workload, trials, and drain-inclusive throughput.}
 Unless noted, each database starts from a verified image of 50 million keys with
@@ -574,7 +574,7 @@ level-0 shape (compaction after four level-0 files, a 256\,MiB level~1) unless n
 Section~\ref{sec:limitations} discusses shapes tuned for writes. Each database process
 is pinned to its own physical cores within one NUMA node, except a 32-core database and
 the third 16-core database in Section~\ref{sec:large}, which span both nodes with
-interleaved memory; in same-host runs, the four cores reserved for the worker stay idle in
+interleaved memory; in same-machine runs, the four cores reserved for the worker stay idle in
 the other arms, so databases always receive the same cores. Trials run in shuffled
 blocks with a 30\,s warm-up and a 120\,s measurement window, followed by a full
 compaction drain and verification of all 50 million keys. Direct-offload storage and
@@ -612,15 +612,15 @@ preserve the message order that our RDMA path relies on~\cite{awsefa,rdmacoreefa
 \section{Capacity and Cost of Sharing}
 \label{sec:pays}
 
-We connect one to eight four-core databases on the database host to a four-engine worker
-on the Blackwell host over 100-Gb/s RDMA. Each design uses its tuned four-core settings
+We connect one to eight four-core databases on the database machine to a four-engine worker
+on the Blackwell machine over 100-Gb/s RDMA. Each design uses its tuned four-core settings
 from the search in Section~\ref{sec:onedb}. Native databases run four client threads
 and offloaded databases eight, on the same four cores. Section~\ref{sec:sizing} explains the
 choice of four engines. Figure~\ref{fig:teaser} and Table~\ref{tab:m5} give the results:
 writes/s per database, the longest drain (\emph{Tail}), the slowest database's p99.9, and
 cost per Equation~\eqref{eq:cost}. Figure~\ref{fig:teaser}a shows the target deployment,
-with thousands of clients, tens of database hosts, and one or more worker hosts. We
-measured one database host, two in one experiment below, and one worker host, and our
+with thousands of clients, tens of database machines, and one or more worker machines. We
+measured one database machine, two in one experiment below, and one worker machine, and our
 benchmarks generate writes inside each database process in place of remote clients.
 
 \begin{table}[t]
@@ -655,10 +655,10 @@ With one database, offload nearly doubles drain-inclusive throughput (914k again
 465k writes/s), but the GPU is busy only 19\% of the time. Adding databases fills the
 idle time while each database loses little throughput. At two databases the GPU is 37\%
 busy and each database still writes at the one-database rate. At four and six, the
-GPU is 72\% and 96\% busy, and each database keeps 95\% and 89\% of that rate. Native RocksDB also slows as databases share the host, so the gain stays between
+GPU is 72\% and 96\% busy, and each database keeps 95\% and 89\% of that rate. Native RocksDB also slows as databases share the machine, so the gain stays between
 1.92$\times$ and 1.99$\times$ at every count (Figure~\ref{fig:teaser}b). Native RocksDB
 at two, four, and six databases and the shared worker at two ran in later campaigns on the
-same hosts and builds.
+same machines and builds.
 
 \paragraph{Saturation at eight databases.}
 At eight databases the GPU is 98\% busy and aggregate window throughput still rises,
@@ -667,7 +667,7 @@ compaction takes up to 10.9\,s to drain, so drain-inclusive throughput falls to 
 writes/s per database on average, 1.99$\times$ native RocksDB on the same cores. The
 slowest database in any trial reached 1.94$\times$. Doubling the engines to
 eight left throughput unchanged (Table~\ref{tab:m5}), so more stream concurrency does
-not help once the GPU is busy. An earlier campaign on the same hosts gave a matching
+not help once the GPU is busy. An earlier campaign on the same machines gave a matching
 2.01$\times$ at eight databases, with FIFO scheduling within 0.5\% of fair.
 
 \paragraph{Fairness and the eight-database limit.}
@@ -675,16 +675,16 @@ No request fell back to the CPU, the slowest
 database wrote 0.95 as fast as the fastest during the window, and the slowest
 database's p99.9 write latency was 7.6\,ms against native RocksDB's 11.0\,ms, although
 each shared database wrote twice as fast.
-Attempts at ten and twelve databases filled the database host's 94-GB memory-backed
+Attempts at ten and twelve databases filled the database machine's 94-GB memory-backed
 storage (the twelve-database attempt, on an earlier transport build, also exhausted the
-worker host's memory), so eight is the largest count we verified.
+worker machine's memory), so eight is the largest count we verified.
 
-\paragraph{Databases on two hosts.}
-To test the worker with databases on more than one host, we moved one of the eight
-databases to a second host, the worker's own machine, which reaches the worker over RDMA
-through its NIC. Per-database throughput stayed within 1.3\% of the one-host run (768k
+\paragraph{Databases on two machines.}
+To test the worker with databases on more than one machine, we moved one of the eight
+databases to a second machine, the worker's own, which reaches the worker over RDMA
+through its NIC. Per-database throughput stayed within 1.3\% of the one-machine run (768k
 vs.\ 778k drain-inclusive writes/s), with the GPU 96\% busy and no CPU fallbacks. The
-database on the worker's host averaged 647k writes/s against 785k for the other seven,
+database on the worker's machine averaged 647k writes/s against 785k for the other seven,
 because it shared ten cores with the worker, so the slowest database reached 0.84 of the
 fastest, below the 0.9 we had registered.
 
@@ -738,16 +738,16 @@ and saturation at 5.3 databases (Figure~\ref{fig:teaser}c). Measured utilization
 reached 96\% at six, and drain time grew from 3.5 to 10.9\,s between six and eight.
 Across the curve, compaction input per unit of utilization stayed at 4.1--4.4\,GiB/s,
 so $C$ is nearly constant. An operator can therefore size a pool from one measurement
-of one database. The rule assumes that the GPU is the bottleneck. On one host, six
+of one database. The rule assumes that the GPU is the bottleneck. On one machine, six
 databases used only
 64\% of the A6000 against the 119\% it predicts, yet each one slowed down, because the
-shared host rather than the GPU limited them (Section~\ref{sec:operating}).
+shared machine rather than the GPU limited them (Section~\ref{sec:operating}).
 
 \paragraph{Client CPU per write.}
 Offload changes where each database's CPU goes. Native RocksDB spent 9.6\,$\mu$s of
 client CPU per write at eight databases; with the shared worker, each database spent
 3.8\,$\mu$s, 2.5$\times$ less. Compaction threads dropped from 2.1 busy cores to 0.4,
-and the threads accepting writes rose from 0.8 cores to 1.9. The worker host's CPU
+and the threads accepting writes rose from 0.8 cores to 1.9. The worker machine's CPU
 does not erase the saving. Its 1.8 busy cores added 0.3\,$\mu$s per write, and total
 CPU per write, counted through drain, stayed 2.3$\times$ below native RocksDB's.
 
@@ -769,7 +769,7 @@ more slowly than its cores (Table~\ref{tab:e19}: \$0.235 per billion writes on 1
 than native RocksDB reaches by adding cores.
 
 \paragraph{A dedicated GPU for one large database.}
-On the A6000 server, a 16-core database with its
+On the A6000 machine, a 16-core database with its
 own GPU reached 2.23M drain-inclusive writes/s at a modeled \$0.387 per billion
 writes. Native RocksDB's highest measured rate was 1.57M writes/s, on 32 cores at
 \$0.505. The GPU design delivered 1.42$\times$ the writes at 23\% lower cost per write,
@@ -799,9 +799,9 @@ remains cheaper (\$0.319 on 16 cores).
 \end{table}
 
 \paragraph{Two and three large databases on one GP\@.}
-We connected one to three 16-core databases on the database host to the four-engine
+We connected one to three 16-core databases on the database machine to the four-engine
 worker over RDMA, and compared them with native RocksDB on 16 cores at two and three
-databases and on 32 cores, its fastest configuration on that host (Table~\ref{tab:e19};
+databases and on 32 cores, its fastest configuration on that machine (Table~\ref{tab:e19};
 50 million keys, each design at its tuned 16-core settings from Section~\ref{sec:onedb},
 native RocksDB on 32 cores at its tuned 32-core settings, every key verified, no CPU
 fallbacks). Two shared databases each wrote 2.67M writes/s counted through drain,
@@ -828,7 +828,7 @@ of three (about 1.98M vs.\ 2.43M writes/s shared, and 1.33M vs.\ 1.56M native).
 
 Sharing multiplies a per-database gain. To isolate that gain without a network, we use
 direct offload, which runs the same pipeline inside the database process, starting with
-a single compaction. On the A6000 server, one full
+a single compaction. On the A6000 machine, one full
 compaction of a bottom level and eight overlapping newer files (0.6--0.7\,GiB, three
 runs each) ran 3.2--11.7$\times$ faster than in native RocksDB across six workloads, and
 host CPU per GiB fell 4.3--15.5$\times$. Our host cost stayed at 1.07--1.28 CPU-s/GiB
@@ -845,7 +845,7 @@ under 0.01\%. On 16 cores, p99.9 write latency was 8.9\,ms vs.\ 210\,ms.
 
 \paragraph{Tail latency of one eight-core database.}
 Direct offload shows the same pattern inside one eight-core database, measured in memory
-on the A6000 server (five runs, 60\,s warm-up, 180\,s windows, latency counted from each
+on the A6000 machine (five runs, 60\,s warm-up, 180\,s windows, latency counted from each
 write's scheduled time) at 51\%, 72\%, and 92\% of native's measured peak of 837k
 writes/s. At half of native RocksDB's peak, offload already lowered p99.9 1.8$\times$
 (5.5 vs.\ 3.1\,ms). The gap widens with load, as native compaction competes with writes
@@ -904,13 +904,13 @@ comparable across the two engines.
 \end{figure*}
 
 Figure~\ref{fig:rdma_breakdown} sends single full
-compactions from the database host to the Blackwell worker; all outputs matched native
+compactions from the database machine to the Blackwell worker; all outputs matched native
 RocksDB. For 128-byte values with LZ4, compaction time drops 4.0$\times$
 (3.66 to 0.91\,s) and client CPU 5.6$\times$. Of the 0.91\,s, 0.5\,s goes to reading
 input and writing SSTs on the client, 0.2\,s to RDMA transfer, and 0.2\,s to the worker,
 including GPU execution. The two other workloads gain more: 32-byte LZ4 runs
 5.8$\times$ faster and 128-byte ZSTD 6.5$\times$ faster, with 8.3$\times$ and
-11$\times$ less client CPU. A 10-core remote CPU server running our reference merge
+11$\times$ less client CPU. A remote CPU worker on a 10-core machine, running our reference merge,
 used about the same client CPU but took 9.55--17.64\,s, slower than native RocksDB.
 Moving blocks over RDMA took about a fifth of the offloaded compaction's time, and the
 remote CPU worker was slower than native RocksDB, so the speedup comes from the GPU
@@ -958,7 +958,7 @@ throughout and never stalled. Their combined pending compaction rose from 1.32 t
 
 \paragraph{Tail latency beside a co-located worker.}
 Fair scheduling bounds a light database's wait for the GPU, but not its contention
-with the worker process for CPU and memory. On the A6000 server, one uncapped heavy
+with the worker process for CPU and memory. On the A6000 machine, one uncapped heavy
 database and three light ones shared the worker. A light database alone had 13.6\,ms
 p99.9 write latency; beside the heavy database with one fair engine, the worst light
 p99.9 was 60.8\,ms. In an exploratory follow-up, four fair engines cut the light
@@ -966,7 +966,7 @@ databases' mean compaction wait from 356 to 51\,ms, yet their worst p99.9 reache
 79.7\,ms. The light database on the other NUMA node stayed at 15.2--17.8\,ms under
 every policy, and a second exploratory run with the same placement but no worker
 process kept node~0 at 23.1\,ms. These runs point to contention on the worker's NUMA
-node rather than to the GPU queue. With the worker on its own host and the four
+node rather than to the GPU queue. With the worker on its own machine and the four
 databases sending compaction over RDMA (one fair engine), the light databases' worst
 p99.9 was 28.3\,ms, the same as a light database alone, and every light database met
 its rate; under FIFO it was 32.5\,ms.
@@ -987,15 +987,15 @@ RocksDB (median; 1.05--1.17$\times$), and 13\,s after the restart (median; 8--14
 they were back to 90\% of their earlier rate. Over the whole run, each database averaged
 799k writes/s, against 896k without the failure and 466k for native RocksDB.
 
-\paragraph{Same-host sharing against CUDA MP\@.}
-When databases and the GPU share one server, CUDA MPS~\cite{cudamps} is the natural
+\paragraph{Same-machine sharing against CUDA MP\@.}
+When databases and the GPU share one machine, CUDA MPS~\cite{cudamps} is the natural
 alternative. With six four-core databases on the A6000, MPS fell back to the CPU 30 to
 43 times per run after device out-of-memory errors. Our worker never fell back and
 kept the slowest-to-fastest ratio at 0.97, compared with 0.78 for MPS. MPS, however, wrote
 faster on average (593k vs.\ 490k writes/s per database); with four eight-core
 databases the gap narrowed to 1.15M vs.\ 1.12M, and an exploratory rerun placed
-the worker slightly ahead (1.21M vs.\ 1.16M). On one host, the worker trades some
-throughput for stability. Its main use is across hosts, which MPS does not support.
+the worker slightly ahead (1.21M vs.\ 1.16M). On one machine, the worker trades some
+throughput for stability. Its main use is across machines, which MPS does not support.
 
 \section{Workloads, Storage, and Transport}
 \label{sec:where}
@@ -1004,13 +1004,13 @@ throughput for stability. Its main use is across hosts, which MPS does not suppo
   \centering
   \includegraphics[width=\textwidth]{figures/paper_workloads.pdf}
   \caption{Direct offload gain by workload.}
-  \Description{Horizontal bars of throughput relative to native RocksDB for production-modeled workloads and contended hosts, and grouped bars for YCSB workloads A to F at 8 and 16 cores.}
+  \Description{Horizontal bars of throughput relative to native RocksDB for production-modeled workloads and contended machines, and grouped bars for YCSB workloads A to F at 8 and 16 cores.}
   \label{fig:workloads}
 \end{figure*}
 
 \paragraph{Production-modeled workloads and YCS\@.}
 Gains are largest for write-heavy workloads and shrink as reads dominate, to
-0.99--1.08$\times$ for read-only and scan-heavy YCSB (Figure~\ref{fig:workloads}). These runs use direct offload on the A6000 server. Three
+0.99--1.08$\times$ for read-only and scan-heavy YCSB (Figure~\ref{fig:workloads}). These runs use direct offload on the A6000 machine. Three
 synthetic workloads follow how systems use RocksDB. Stream state, as in Flink and
 Kafka Streams state stores, uses 70\% read-modify-writes, point deletes, skewed keys, and
 no WAL. Storage metadata, as in Ceph BlueStore and TiKV, uses small prefixed keys,
@@ -1037,7 +1037,7 @@ at least 1.2$\times$ for A and F with uniform keys, and unchanged scan latency).
 \paragraph{Sharing on a durable drive.}
 The main sharing study keeps data in memory with the WAL disabled. On a drive, offload
 gains throughput only while the drive has headroom. We repeated the sharing study with
-the WAL on (no sync per write) and every database on the database host's one NVMe drive
+the WAL on (no sync per write) and every database on the database machine's one NVMe drive
 (20 million keys, 60\,s warm-up, 300\,s window, both designs at their four-core settings
 and RocksDB's default level-0 shape). With one
 database, the shared worker wrote 1.48$\times$ as fast as native RocksDB (811k vs.\
@@ -1064,7 +1064,7 @@ shared worker's p99 read latency was 0.34\,ms against 0.36\,ms.
 
 \paragraph{Direct offload on NVMe and SAT\@.}
 The same pattern holds inside one database. In an eight-core
-direct-offload control on the Blackwell host (120\,s warm-up, 300\,s window), offload
+direct-offload control on the Blackwell machine (120\,s warm-up, 300\,s window), offload
 delivered 1.70$\times$ native throughput in memory but only 1.02$\times$ on buffered
 NVMe. Host CPU per write still fell 41\%, but faster compaction kept level~0 shallower
 (5.6 vs.\ 9.4 files) and raised write amplification from 4.0 to 5.5, which kept the
@@ -1108,10 +1108,10 @@ Start with four engines and check device memory. In our replay each engine used 
 with 24\,GiB needs fewer engines or a memory budget.
 
 \paragraph{Placement and upgrades.}
-Run the worker on its own host. On one host, the worker's CPU and memory traffic raised
-the tail latency of databases on its NUMA node, and a database on the worker's host
+Run the worker on its own machine. On one machine, the worker's CPU and memory traffic raised
+the tail latency of databases on its NUMA node, and a database on the worker's machine
 wrote 18\% slower than its peers (Sections~\ref{sec:pays} and~\ref{sec:operating}).
-With the worker on its own host, light databases kept their solo tail latency. To
+With the worker on its own machine, light databases kept their solo tail latency. To
 upgrade
 a worker, drain it behind a load balancer. Databases retry on a fresh connection and
 fall back to their own cores only if the retries fail.
@@ -1187,25 +1187,25 @@ because our worker leaves RocksDB's compaction policy unchanged.
 \label{sec:limitations}
 
 \paragraph{Baselines over RDM\@.}
-Over RDMA our baselines are native RocksDB on the database host's own cores. We did not
+Over RDMA our baselines are native RocksDB on the database machine's own cores. We did not
 compare against a tuned remote CPU pool such as CaaS-LSM's, and our remote CPU worker
 uses a reference merge, so whether a busy GPU worker costs less than an equal-cost pool
 of remote CPU cores remains open.
 
 \paragraph{Untested failure modes.}
 Under load we measured one failure mode, a killed and restarted worker serving four
-databases on one host. Network partitions, slow workers, and the loss of several workers
+databases on one machine. Network partitions, slow workers, and the loss of several workers
 remain untested.
 
-\paragraph{In-memory storage and one database host.}
+\paragraph{In-memory storage and one database machine.}
 The capacity and cost results use memory-backed storage with the WAL disabled. Our
 drive-backed sharing runs put every database on one shared NVMe drive, which limited
 throughput from four databases on (Section~\ref{sec:where}); a drive per database
-remains untested. Two database hosts shared the worker in one experiment, with the
-second host also running the worker, and larger racks remain untested. The cost model
-omits RDMA NICs and switch ports, which native RocksDB does not need. Database-host
+remains untested. Two database machines shared the worker in one experiment, with the
+second machine also running the worker, and larger racks remain untested. The cost model
+omits RDMA NICs and switch ports, which native RocksDB does not need. Database-machine
 storage limited the four-core study to eight 50-million-key databases, and the 48 cores
-of the database host limited the large-database study to three 16-core databases.
+of the database machine limited the large-database study to three 16-core databases.
 
 \paragraph{Native RocksDB's level-0 shape.}
 Our native baselines use RocksDB's default level-0 shape. A shape tuned for writes
@@ -1219,10 +1219,10 @@ for native RocksDB on 16 or 32 cores; on 32 cores, a trigger of eight lowered it
 throughput (1.38M vs.\ 1.57M writes/s).
 
 \paragraph{Energy per write.}
-Including compaction drain, full offload on the A6000 server used 1.03--1.20$\times$
+Including compaction drain, full offload on the A6000 machine used 1.03--1.20$\times$
 native RocksDB's energy per write at the 4--16-core headline configurations (five blocks
 each), counting RocksDB without a GPU. It used less energy (0.37--0.77$\times$) when the
-host was short of compaction CPU or shared with other work.
+machine was short of compaction CPU or shared with other work.
 
 \paragraph{GPUs and supported features.}
 GPU offload covers the features listed in Section~\ref{sec:ssts}; other compactions

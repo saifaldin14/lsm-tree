@@ -212,7 +212,7 @@ def workloads():
               "Other programs using the database's cores": "Other processes on the database's cores"}
     rows = [row for row in make_readme_figures.workload_rows() if row[2] and not row[1].startswith("YCSB")]
     colours = {"Write-heavy": OURS, "Busy machine": BLUE, "Read-heavy": NATIVE}
-    names = {"Busy machine": "CPU-contended host"}
+    names = {"Busy machine": "CPU-contended machine"}
     fig, (ax, yax) = plt.subplots(1, 2, figsize=(FULL_WIDTH, 2.8), gridspec_kw={"width_ratios": [1.2, 1]})
     y, ticks, group_seen = 0, [], set()
     for group, label, settings in rows:
