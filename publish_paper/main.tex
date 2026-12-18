@@ -1133,8 +1133,7 @@ its stateless boundary and apply it to a shared GPU. O$^3$-LSM extends offloadin
 memtables and flushes~\cite{o3lsm2026}; Nova-LSM splits an LSM-tree store into storage
 and processing components connected by RDMA~\cite{novalsm2021}; and dLSM adapts LSM
 indexing to disaggregated memory~\cite{dlsm2023}. Unlike CaaS-LSM, we do not build an
-adaptive router, and our RDMA baseline is native RocksDB rather than a tuned remote CPU
-pool.
+adaptive router.
 
 \paragraph{Accelerated compaction.}
 Table~\ref{tab:related} summarizes this line of work by the compaction stages each
@@ -1188,11 +1187,11 @@ because our worker leaves RocksDB's compaction policy unchanged.
 \section{Limitations}
 \label{sec:limitations}
 
-\paragraph{Baselines over RDM\@.}
-Over RDMA our baselines are native RocksDB on the database machine's own cores. We did not
-compare against a tuned remote CPU pool such as CaaS-LSM's, and our remote CPU worker
-uses a reference merge, so whether a busy GPU worker costs less than an equal-cost pool
-of remote CPU cores remains open.
+\paragraph{Remote CPU pools.}
+For four four-core databases, a 16-core remote pool running RocksDB's own compaction
+matched the shared GPU at 60\% of its cost per write but left 7$\times$ more compaction
+after writes stopped (11.9 vs.\ 1.7\,s); we did not compare pools at the scales of
+Section~\ref{sec:large}.
 
 \paragraph{Untested failure modes.}
 Under load we measured one failure mode, a killed and restarted worker serving four
