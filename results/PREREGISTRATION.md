@@ -2460,6 +2460,25 @@ rule: `service-fair` T = 16, `native` T = 24, `native-8core` T = 8.** Phase 2 ru
 `e16_main.sh 16 24 8`. Tuning raised 4-core native's writes/s by 46% (409k to 596k) and the shared
 worker's by 13% (798k to 903k), so this phase already points to Y-E16b failing.
 
+**Outcome, phase 2 (written 2026-12-17, after the runs; data `data/multiplex/e16/e16-main.jsonl`
+md5 8215014a088eecd18d2e684680482737, with `e16_main.log`; `multiplex/analyze_e16.py`).** 18 trials,
+11:14-12:17, every database exited normally and verified every key, no CPU fallback, no guard event.
+Medians over 3 blocks, drain-inclusive:
+- `service-fair` (T = 16): 952k, 903k and 842k writes/s per database at N = 6, 8, 10, costing
+  $0.268, $0.239 and $0.229 per billion writes; GPU 50%, 64% and 77% busy; client CPU 3.24-3.65 us
+  per write; write amplification 2.90-2.96; slowest p99.9 7.1-7.6 ms.
+- `native` (T = 24): 593k at N = 8 ($0.167) and 551k at N = 10 ($0.180); 5.70 and 6.09 us per
+  write; write amplification 2.44-2.50.
+- `native-8core` (T = 8): 1,033k at N = 6 ($0.192); 6.26 us per write; slowest p99.9 25.2 ms.
+- **Y-E16a: not supported.** At N = 10 (equal cost per hour), shared 842k against 8-core native's
+  1,033k writes/s per database (0.815).
+- **Y-E16b: not supported.** Lowest shared cost $0.229 (N = 10) against 4-core native's $0.167
+  (N = 8), 1.37x. Break-even GPU price $0.94/h (N = 6), $1.13/h (N = 8), $1.14/h (N = 10), against
+  $3.01/h modelled.
+- Per the decision rule, the paper states these costs and the break-even GPU price and argues from
+  client CPU and latency. With both designs tuned, the shared worker still writes 1.52x as fast as
+  4-core native per database at N = 8 (903k against 593k) with 1.66x less client CPU per write.
+
 ## Reads under a large level 0: YCSB A and B at three triggers, E17 (registered 2026-12-17, before any E17 trial)
 
 E16's tuning was write-only, and 4-core native's best write shape (T = 24, a 1.5 GiB level 1) is
@@ -2507,6 +2526,24 @@ production-default shapes (T = 4 to 8) as the native baseline for mixed workload
 measured read cost, and must still report cost against native's write-only best (E16). If both
 fail, native's write-tuned shape stays the baseline for cost in every workload. Y-E17b's result is
 reported either way and is not by itself a cost-parity claim (E16's decision rule stands).
+
+**Outcome (written 2026-12-17, after the runs; data `data/multiplex/e17/`, 18 files
+`e17-{a,b}-t{4,8,24}-b{1,2,3}.jsonl` with `e17_chain.log`, md5s in the commit; `multiplex/analyze_e17.py`).**
+Smoke test passed; 36 trials, 12:17-14:23, every database exited normally and verified every key, no
+CPU fallback, no guard event. Medians over 3 blocks, N = 8:
+- **Y-E17a: not supported.** YCSB A, native read p99 30.0 us at T = 4 and 34.6 us at T = 24
+  (1.15x, below 1.2x); p50 13.1 against 15.9 us.
+- **Y-E17c: not supported.** YCSB B, 27.5 against 28.5 us (1.04x).
+- **Y-E17b: not supported.** YCSB A at T = 4: shared 407k against native 283k operations/s per
+  database (1.44x) with 9.67 against 13.16 us of client CPU per operation, but $0.531 against $0.351
+  per billion operations (1.51x).
+- Not hypothesized: in YCSB A native was fastest at T = 24 (323k, $0.307); the shared worker's gain
+  fell from 1.44x at T = 4 and 1.34x at T = 8 to 1.11x at T = 24. In YCSB B both designs ran at
+  303-313k operations/s at every T (1.01x), so the GPU share is pure cost there ($0.69-0.70
+  against $0.32-0.33). Slowest write p99.9 in YCSB A at T = 4 and 8: shared 0.3 and 0.1 ms against
+  native 2.6 and 2.2 ms.
+- Per the decision rule, native's write-tuned shape stays the cost baseline in every workload: in
+  memory with Bloom filters, a large level 0 cost native's reads at most 15% at p99.
 
 ## Changes after data collection
 

@@ -1,0 +1,80 @@
+954a3685dfd44fa684155d2a520c3f73  /tmp/sa29ali/drivers/rdma_campaign-e16.py
+d461826b64c5fda6e2f90e6142442c32  /tmp/sa29ali/lsm-e16/build/e-cuda/lsm_compaction_server
+== smoke start Thu Dec 17 12:17:33 PM EST 2026
+r9 repetition 1 native N=2 rate=None: per-database [827, 796] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 1 service-fair N=2 rate=None: per-database [874, 855] k ops/s, exits {'db0': 0, 'db1': 0}
+== smoke exit 0 Thu Dec 17 12:18:50 PM EST 2026
+/tmp/sa29ali/runs/e17/smoke/e17-smoke.jsonl: 2 records, bad []
+== E17 block 1 b T=4 start Thu Dec 17 12:18:50 PM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [306, 306, 313, 304, 311, 308, 309, 305] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [314, 301, 317, 307, 320, 313, 320, 309] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 1 b T=4 exit 0 Thu Dec 17 12:25:38 PM EST 2026
+== E17 block 1 b T=8 start Thu Dec 17 12:25:38 PM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [287, 305, 290, 313, 293, 313, 291, 311] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [307, 295, 309, 300, 306, 301, 307, 299] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 1 b T=8 exit 0 Thu Dec 17 12:32:26 PM EST 2026
+== E17 block 1 a T=4 start Thu Dec 17 12:32:26 PM EST 2026
+r9 repetition 1 service-fair N=8 rate=None: per-database [407, 407, 402, 415, 408, 419, 406, 417] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native N=8 rate=None: per-database [289, 272, 286, 278, 285, 281, 279, 281] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 1 a T=4 exit 0 Thu Dec 17 12:39:23 PM EST 2026
+== E17 block 1 a T=24 start Thu Dec 17 12:39:23 PM EST 2026
+r9 repetition 1 service-fair N=8 rate=None: per-database [361, 346, 351, 356, 350, 354, 351, 353] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native N=8 rate=None: per-database [339, 335, 336, 335, 338, 335, 337, 336] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 1 a T=24 exit 0 Thu Dec 17 12:46:34 PM EST 2026
+== E17 block 1 b T=24 start Thu Dec 17 12:46:34 PM EST 2026
+r9 repetition 1 service-fair N=8 rate=None: per-database [305, 296, 307, 299, 304, 300, 307, 299] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native N=8 rate=None: per-database [305, 294, 302, 300, 307, 302, 307, 298] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 1 b T=24 exit 0 Thu Dec 17 12:53:22 PM EST 2026
+== E17 block 1 a T=8 start Thu Dec 17 12:53:22 PM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [309, 302, 303, 308, 306, 310, 306, 311] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [402, 409, 404, 418, 403, 421, 403, 418] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 1 a T=8 exit 0 Thu Dec 17 01:00:11 PM EST 2026
+== E17 block 2 b T=4 start Thu Dec 17 01:00:11 PM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [292, 308, 291, 318, 296, 318, 295, 321] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [298, 317, 299, 328, 302, 329, 299, 327] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 2 b T=4 exit 0 Thu Dec 17 01:06:55 PM EST 2026
+== E17 block 2 a T=8 start Thu Dec 17 01:06:55 PM EST 2026
+r9 repetition 1 service-fair N=8 rate=None: per-database [404, 406, 407, 415, 408, 419, 407, 414] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native N=8 rate=None: per-database [307, 304, 305, 307, 305, 308, 307, 310] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 2 a T=8 exit 0 Thu Dec 17 01:13:54 PM EST 2026
+== E17 block 2 a T=4 start Thu Dec 17 01:13:54 PM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [283, 278, 282, 285, 279, 284, 277, 283] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [406, 406, 403, 418, 409, 419, 408, 417] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 2 a T=4 exit 0 Thu Dec 17 01:20:51 PM EST 2026
+== E17 block 2 b T=8 start Thu Dec 17 01:20:51 PM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [303, 292, 306, 296, 307, 301, 304, 297] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [305, 294, 307, 301, 306, 302, 307, 299] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 2 b T=8 exit 0 Thu Dec 17 01:27:39 PM EST 2026
+== E17 block 2 b T=24 start Thu Dec 17 01:27:39 PM EST 2026
+r9 repetition 1 service-fair N=8 rate=None: per-database [293, 308, 290, 315, 293, 317, 294, 312] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native N=8 rate=None: per-database [294, 304, 291, 314, 291, 314, 293, 312] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 2 b T=24 exit 0 Thu Dec 17 01:34:24 PM EST 2026
+== E17 block 2 a T=24 start Thu Dec 17 01:34:24 PM EST 2026
+r9 repetition 1 service-fair N=8 rate=None: per-database [360, 345, 351, 353, 352, 356, 351, 360] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native N=8 rate=None: per-database [337, 337, 335, 335, 336, 339, 336, 339] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 2 a T=24 exit 0 Thu Dec 17 01:41:34 PM EST 2026
+== E17 block 3 a T=8 start Thu Dec 17 01:41:34 PM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [306, 303, 305, 310, 306, 312, 303, 311] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [401, 406, 406, 419, 402, 422, 407, 416] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 3 a T=8 exit 0 Thu Dec 17 01:48:30 PM EST 2026
+== E17 block 3 b T=8 start Thu Dec 17 01:48:30 PM EST 2026
+r9 repetition 1 service-fair N=8 rate=None: per-database [305, 296, 305, 297, 307, 301, 304, 300] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native N=8 rate=None: per-database [293, 304, 294, 311, 295, 313, 292, 310] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 3 b T=8 exit 0 Thu Dec 17 01:55:17 PM EST 2026
+== E17 block 3 a T=24 start Thu Dec 17 01:55:17 PM EST 2026
+r9 repetition 1 service-fair N=8 rate=None: per-database [360, 349, 350, 356, 351, 354, 351, 353] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native N=8 rate=None: per-database [332, 337, 332, 333, 332, 334, 332, 336] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 3 a T=24 exit 0 Thu Dec 17 02:02:24 PM EST 2026
+== E17 block 3 a T=4 start Thu Dec 17 02:02:24 PM EST 2026
+r9 repetition 1 service-fair N=8 rate=None: per-database [407, 406, 403, 419, 405, 417, 408, 417] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 native N=8 rate=None: per-database [286, 275, 279, 283, 281, 284, 283, 282] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 3 a T=4 exit 0 Thu Dec 17 02:09:20 PM EST 2026
+== E17 block 3 b T=24 start Thu Dec 17 02:09:21 PM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [294, 305, 289, 312, 294, 314, 292, 312] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [309, 294, 306, 299, 307, 300, 305, 303] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 3 b T=24 exit 0 Thu Dec 17 02:16:08 PM EST 2026
+== E17 block 3 b T=4 start Thu Dec 17 02:16:08 PM EST 2026
+r9 repetition 1 native N=8 rate=None: per-database [303, 299, 304, 303, 311, 302, 309, 300] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [307, 318, 303, 325, 304, 331, 301, 331] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== E17 block 3 b T=4 exit 0 Thu Dec 17 02:22:55 PM EST 2026
+== E17 done Thu Dec 17 02:22:55 PM EST 2026

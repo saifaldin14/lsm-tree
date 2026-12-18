@@ -1,0 +1,23 @@
+design flags: {"service-fair": {"l0-trigger": 16, "max-bytes-for-level-base": 1073741824, "l0-slowdown": 32, "l0-stop": 48}, "native": {"l0-trigger": 24, "max-bytes-for-level-base": 1610612736, "l0-slowdown": 48, "l0-stop": 72}, "native-8core": {"l0-trigger": 8, "max-bytes-for-level-base": 536870912, "l0-slowdown": 20, "l0-stop": 36}}
+954a3685dfd44fa684155d2a520c3f73  /tmp/sa29ali/drivers/rdma_campaign-e16.py
+d461826b64c5fda6e2f90e6142442c32  /tmp/sa29ali/lsm-e16/build/e-cuda/lsm_compaction_server
+== main start Thu Dec 17 11:14:25 AM EST 2026
+r9 repetition 1 service-fair N=10 rate=None: per-database [844, 857, 843, 853, 844, 861, 841, 865, 843, 860] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0, 'db8': 0, 'db9': 0}
+r9 repetition 1 native N=8 rate=None: per-database [586, 590, 573, 593, 579, 594, 574, 594] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 1 service-fair N=6 rate=None: per-database [948, 967, 949, 970, 953, 975] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+r9 repetition 1 native N=10 rate=None: per-database [546, 568, 556, 570, 561, 571, 548, 568, 557, 568] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0, 'db8': 0, 'db9': 0}
+r9 repetition 1 native-8core N=6 rate=None: per-database [1072, 1106, 1095, 1117, 1099, 1113] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+r9 repetition 1 service-fair N=8 rate=None: per-database [892, 907, 896, 912, 902, 919, 895, 917] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 2 service-fair N=8 rate=None: per-database [892, 911, 900, 916, 902, 920, 897, 914] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 2 service-fair N=10 rate=None: per-database [843, 855, 847, 857, 846, 860, 847, 860, 843, 865] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0, 'db8': 0, 'db9': 0}
+r9 repetition 2 native N=8 rate=None: per-database [585, 592, 577, 592, 575, 595, 574, 594] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 2 native-8core N=6 rate=None: per-database [1068, 1118, 1097, 1100, 1047, 1118] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+r9 repetition 2 native N=10 rate=None: per-database [549, 564, 559, 569, 561, 567, 555, 567, 563, 567] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0, 'db8': 0, 'db9': 0}
+r9 repetition 2 service-fair N=6 rate=None: per-database [945, 967, 949, 970, 957, 973] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+r9 repetition 3 native N=10 rate=None: per-database [547, 567, 560, 568, 555, 567, 560, 569, 556, 565] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0, 'db8': 0, 'db9': 0}
+r9 repetition 3 native N=8 rate=None: per-database [572, 585, 575, 594, 578, 594, 579, 592] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+r9 repetition 3 service-fair N=6 rate=None: per-database [945, 963, 949, 970, 955, 974] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+r9 repetition 3 native-8core N=6 rate=None: per-database [1079, 1108, 1092, 1115, 1100, 1123] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0}
+r9 repetition 3 service-fair N=10 rate=None: per-database [846, 856, 846, 850, 856, 864, 847, 856, 852, 857] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0, 'db8': 0, 'db9': 0}
+r9 repetition 3 service-fair N=8 rate=None: per-database [892, 911, 897, 914, 902, 919, 902, 914] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0, 'db3': 0, 'db4': 0, 'db5': 0, 'db6': 0, 'db7': 0}
+== main exit 0 Thu Dec 17 12:17:17 PM EST 2026
