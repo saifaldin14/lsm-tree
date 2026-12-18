@@ -25,8 +25,9 @@
 \author{Anonymous Author(s)}
 
 \begin{abstract}
-When many RocksDB databases share one GPU for compaction, each database writes about
-twice as fast at close to the same hardware cost per write.
+When RocksDB databases share one GPU for compaction, each writes up to twice as fast
+with less CPU per write, and databases that need more write throughput than CPU cores
+deliver pay less per write than native RocksDB.
 Compaction takes a large share of the CPU in write-heavy LSM-tree deployments, and a GPU
 does this work quickly, but one database leaves the GPU idle most of the time. A single
 four-core database kept a remote NVIDIA RTX PRO 6000 Blackwell busy 19\% of the time,
@@ -43,9 +44,13 @@ utilization reached 98\%. Each database averaged 1.99$\times$ native RocksDB's w
 throughput, counted through compaction drain, with 2.5$\times$ less client CPU per
 write, at a modeled hardware cost per write 9.5\% above native RocksDB's. At the same
 offered load, 90\% of native RocksDB's rate, the slowest shared database's p99.9 write
-latency was 48\,ms, against 1.34\,s for native RocksDB. The gains apply to write-heavy
-databases limited by compaction CPU. Read-only and scan workloads stay within 8\% of
-native RocksDB, and over TCP the network limits throughput.
+latency was 48\,ms, against 1.34\,s for native RocksDB. With two and three 16-core
+databases sharing the GPU, each wrote 1.31$\times$ and 1.12$\times$ as fast as native
+RocksDB on 32 cores, its fastest configuration on our host, at 17\% and 20\% lower cost
+per write; native RocksDB on 16 cores costs less for databases that its throughput
+serves. The gains apply to write-heavy databases limited by compaction CPU. Read-only
+and scan workloads stay within 8\% of native RocksDB, and over TCP the network limits
+throughput.
 \end{abstract}
 
 \begin{teaserfigure}
@@ -154,7 +159,17 @@ utilization (Figure~\ref{fig:teaser}c). Each database averaged 1.99$\times$ the 
 throughput of native RocksDB on the same cores, counted through compaction drain
 (Figure~\ref{fig:teaser}b), and the slowest database in any trial still reached
 1.94$\times$. Client CPU per write fell 2.5$\times$ and no compaction fell back to the
-CPU. The modeled hardware cost per write was 9.5\% above native RocksDB's.
+CPU. The modeled hardware cost per write was 9.5\% above native RocksDB's at RocksDB's
+default level-0 settings.
+
+Sharing also pays for databases that outgrow CPU scaling. On our 48-core database host,
+native RocksDB reached at most 2.04M writes/s per database, on 32 cores. Two 16-core
+databases sharing the GPU each wrote 2.67M writes/s, 1.31$\times$ as fast, at a modeled
+cost per write 17\% lower and with 8.8$\times$ lower p99.9 write latency; with three
+databases, cost per write was 20\% lower. Sharing cost 1.32$\times$ as much per write as
+native RocksDB on 16 cores, which reached at most 1.69M writes/s per database, so
+16-core RocksDB is the cheaper choice for databases that need no more
+(Section~\ref{sec:large}).
 
 We also measured write latency at a fixed load. When we offered each of the eight
 databases the same write rate in both designs, 90\% of native RocksDB's rate, the
@@ -178,11 +193,14 @@ worker over RDMA. Over TCP, the network limits throughput (Section~\ref{sec:wher
         pipeline, including LZ4 and ZSTD compression, behind one CUDA context, with
         memory admission control, fair queuing, RDMA and shared-memory transports, and
         CPU fallback, while RocksDB keeps its files (Section~\ref{sec:design}).
-  \item A capacity and cost study over RDMA in which up to eight databases share one
-        GPU, raising its utilization from 19\% to 98\% and lowering modeled cost per
-        write 4.1$\times$ to 9.5\% above native RocksDB, with tail latency at a fixed
+  \item A capacity and cost study over RDMA in which up to eight four-core databases share
+        one GPU, raising its utilization from 19\% to 98\% and lowering modeled cost per
+        write 4.1$\times$ to 9.5\% above native RocksDB, and in which two or three
+        16-core databases sharing one GPU write faster than native RocksDB's fastest
+        configuration at 17--20\% lower cost per write, with tail latency at a fixed
         load and a sizing rule that
-        predicts the saturation point from one database (Section~\ref{sec:pays}).
+        predicts the saturation point from one database
+        (Sections~\ref{sec:pays} and~\ref{sec:large}).
   \item Measurements of where the gains come from and where they stop: tail latency at
         a fixed load, full offload against rebuilt earlier designs, engine sizing,
         bursts, YCSB~A--F, production-modeled workloads, storage, and transport
@@ -556,8 +574,12 @@ RTX A6000 host and a separate CPU host.
 Unless noted, each database starts from a verified image of 50 million keys with
 128-byte values. Half of each value is random and half a repeating pattern, so the
 data compresses. Databases receive uniform updates in batches of 100, with LZ4
-compression and the write-ahead log (WAL) disabled. Each database process is pinned to its own physical cores within
-one NUMA node; in same-host runs, the four cores reserved for the worker stay idle in
+compression and the write-ahead log (WAL) disabled. Both designs use RocksDB's default
+level-0 shape (compaction after four level-0 files, a 256\,MiB level~1) unless noted;
+Section~\ref{sec:limitations} discusses shapes tuned for writes. Each database process
+is pinned to its own physical cores within one NUMA node, except a 32-core database and
+the third 16-core database in Section~\ref{sec:large}, which span both nodes with
+interleaved memory; in same-host runs, the four cores reserved for the worker stay idle in
 the other arms, so databases always receive the same cores. Trials run in shuffled
 blocks with a 30\,s warm-up and a 120\,s measurement window, followed by a full
 compaction drain and verification of all 50 million keys. Direct-offload storage and
@@ -565,9 +587,9 @@ workload runs use longer windows, given with their results. We report medians of
 trials or blocks unless noted. Because fast offload can defer compaction past the
 window, the main metric of the sharing study is \emph{drain-inclusive throughput}:
 all writes from the start of warm-up divided by the time until leftover compaction
-finishes.  We registered hypotheses for the remote capacity, isolation, burst,
-production-modeled workload, YCSB, eight-core NVMe, and energy campaigns before running
-them.
+finishes.  We registered hypotheses for the remote capacity, large-database sharing,
+isolation, burst, production-modeled workload, YCSB, eight-core NVMe, and energy
+campaigns before running them.
 Runs added afterward are marked exploratory.
 
 \paragraph{Cost model from AWS prices.}
@@ -740,7 +762,8 @@ and the threads accepting writes rose from 0.8 cores to 1.9.
 
 \paragraph{Cost per write against native RocksD\@.}
 Sharing brings the modeled hardware cost from \$1.131 per billion writes at one
-database to \$0.276 at eight, 9.5\% above native RocksDB's \$0.252. Per write, offload
+database to \$0.276 at eight, 9.5\% above native RocksDB's \$0.252 at its default
+level-0 shape. Per write, offload
 halves the cost of each database's four client cores, from \$0.252 to \$0.127 per
 billion writes, and adds \$0.149 for the database's share of the GPU and worker.
 Sharing would match native RocksDB at a GPU price of \$2.47/hr, against the modeled
@@ -755,14 +778,65 @@ RTX A6000 running eight concurrent compactions, priced as an L40S, costs \$1.314
 per GiB/s. This comparison is derived from single compactions, while the cost per
 write above comes from end-to-end runs.
 
+\section{Sharing Among Large Databases}
+\label{sec:large}
+
+Native RocksDB's cost per write rises with its core count, because its throughput grows
+more slowly than its cores (Table~\ref{tab:e19}: \$0.235 per billion writes on 16 cores,
+\$0.389 on 32). A GPU's cost therefore pays where a database needs more write throughput
+than native RocksDB reaches by adding cores.
+
 \paragraph{A dedicated GPU for one large database.}
 On the A6000 server, a 16-core database with its
 own GPU reached 2.23M drain-inclusive writes/s at a modeled \$0.387 per billion
 writes. Native RocksDB's highest measured rate was 1.57M writes/s, on 32 cores at
 \$0.505. The GPU design delivered 1.42$\times$ the writes at 23\% lower cost per write,
 and stays cheaper up to a GPU price of \$2.64/hr. At equal cores, native RocksDB
-remains cheaper (\$0.319 on 16 cores). A dedicated GPU thus suits a database that has
-outgrown CPU scaling.
+remains cheaper (\$0.319 on 16 cores).
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2.6pt}
+  \caption{Large databases sharing one Blackwell GPU.}
+  \label{tab:e19}
+  \begin{tabular}{@{}lrrrrrrr@{}}
+    \toprule
+    Design & Cores & $N$ & Drain & GPU & CPU/write & p99.9 & Cost \\
+           & per db &    & (k/s) & busy & ($\mu$s) & (ms) & (\$/B) \\
+    \midrule
+    Native & 16 & 2 & 1{,}690 & --- & 6.49 & 134.2 & 0.235 \\
+    Native & 16 & 3 & 1{,}483 & --- & 7.38 & 159.4 & 0.267 \\
+    Native & 32 & 1 & 2{,}038 & --- & 7.95 & 285.2 & 0.389 \\
+    \midrule
+    Shared & 16 & 1 & 2{,}655 & 48\% & 3.99 & 29.4 & 0.501 \\
+    Shared & 16 & 2 & 2{,}666 & 82\% & 3.84 & 32.5 & 0.324 \\
+    Shared & 16 & 3 & 2{,}282 & 89\% & 4.36 & 33.6 & 0.310 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Two and three large databases on one GP\@.}
+We connected one to three 16-core databases on the database host to the four-engine
+worker over RDMA, and compared them with native RocksDB on 16 cores at two and three
+databases and on 32 cores, its fastest configuration on that host (Table~\ref{tab:e19};
+50 million keys, each design at its tuned 16-core settings from Section~\ref{sec:onedb},
+native RocksDB on 32 cores at its tuned 32-core settings, every key verified, no CPU
+fallbacks). Two shared databases each wrote 2.67M writes/s counted through drain,
+1.31$\times$ native RocksDB on 32 cores (2.04M), at \$0.324 per billion writes against
+\$0.389, 17\% lower. Client CPU per write was 2.1$\times$ lower and the p99.9 write
+latency 8.8$\times$ lower (32.5 vs.\ 285.2\,ms). With three databases the GPU was 89\%
+busy, each database wrote 2.28M writes/s (1.12$\times$), and cost per write was \$0.310,
+20\% lower. Sharing stays cheaper than 32-core RocksDB up to a GPU price of
+\$4.26/hr at two databases and \$4.95/hr at three.
+
+Native RocksDB on 16 cores cost \$0.235 per billion writes at two databases, less than
+sharing at any count, but each database reached at most 1.69M writes/s. For a database
+that needs no more, 16 native cores are the cheaper choice; above that rate, sharing
+cost less per write than native RocksDB on 32 cores. Shared databases wrote more bytes
+per write (write amplification 4.4--5.6, against 3.1--3.2 for native RocksDB). In both
+designs, the database on cores spanning both NUMA nodes was the slowest
+of three (about 1.98M vs.\ 2.43M writes/s shared, and 1.33M vs.\ 1.56M native).
 
 \section{Sources of the Per-Database Gain}
 \label{sec:why}
@@ -1037,8 +1111,11 @@ Our measurements suggest how to run a shared worker in practice.
 \paragraph{Which databases to send.}
 Send write-heavy databases whose cores are busy with compaction. Read-only and
 scan-heavy databases gain at most 8\% and lose at most 1\%, so a fleet does not need to
-classify databases precisely (Section~\ref{sec:where}). Use RDMA. Over TCP, the
-network limited throughput in our runs.
+classify databases precisely (Section~\ref{sec:where}). Sharing lowers cost per write
+for databases that need more write throughput than native RocksDB reaches by adding
+cores; a database that 16 native cores can serve costs less natively
+(Section~\ref{sec:large}). Use RDMA. Over TCP, the network limited throughput in our
+runs.
 
 \paragraph{How many databases per GP\@.}
 Measure the GPU utilization $u_1$ that one database induces, and plan for about $1/u_1$
@@ -1060,7 +1137,9 @@ fall back to their own cores only if the retries fail.
 
 \paragraph{Break-even GPU price.}
 Equation~\ref{eq:cost} prices a deployment from local rates. At our modeled rates,
-sharing matches native RocksDB's cost per write when the GPU costs \$2.47 per hour.
+eight four-core databases sharing a GPU match native RocksDB's cost per write when the
+GPU costs \$2.47 per hour, and two or three 16-core databases stay cheaper than 32-core
+native RocksDB up to \$4.26--4.95 per hour.
 
 \section{Related Work}
 \label{sec:related}
@@ -1139,11 +1218,23 @@ databases on one host. Network partitions, slow workers, and the loss of several
 remain untested.
 
 \paragraph{In-memory storage and one database host.}
-The sharing study uses memory-backed storage with the WAL disabled, runs all databases
-on one database host, and the isolation study runs on one host. The cost model omits
-RDMA NICs and switch ports, which native RocksDB does not need. Sharing over RDMA with databases on NVMe, especially with ZSTD
-or four-core clients, and isolation over RDMA remain to be measured. Database-host storage
-limited us to eight databases.
+The sharing results in this paper use memory-backed storage with the WAL disabled and
+run all databases on one database host, and the isolation study runs on one host. The
+cost model omits RDMA NICs and switch ports, which native RocksDB does not need.
+Database-host storage limited the four-core study to eight 50-million-key databases, and
+the 48 cores of the database host limited the large-database study to three 16-core
+databases.
+
+\paragraph{Native RocksDB's level-0 shape.}
+Our native baselines use RocksDB's default level-0 shape. A shape tuned for writes
+favors native RocksDB. In a registered follow-up with 40 million keys per database, a
+trigger of 24 level-0 files with a 1.5\,GiB level~1 raised four-core native RocksDB's
+throughput by 46\%. With each design at its best trigger, ten four-core databases
+sharing the worker, the cheapest count we tested, then cost 1.37$\times$ native RocksDB
+per write. In
+YCSB~A, this shape raised native RocksDB's read p99 by 15\%. We did not test such shapes
+for native RocksDB on 16 or 32 cores; on 32 cores, a trigger of eight lowered its
+throughput (1.38M vs.\ 1.57M writes/s).
 
 \paragraph{Energy per write.}
 Including compaction drain, full offload on the A6000 server used 1.03--1.20$\times$
@@ -1167,9 +1258,10 @@ stateless compaction worker that lets RocksDB databases share one GPU while Rock
 keeps its files, policy, and recovery. Over RDMA, eight databases kept the GPU 98\%
 busy; each averaged 1.99$\times$ native RocksDB's write throughput with 2.5$\times$
 less client CPU per write, at a modeled hardware cost per write 9.5\% above native
-RocksDB's. A dedicated GPU pays off only for a database that has outgrown CPU scaling.
-For smaller write-heavy databases, sharing brought the GPU's cost per write to within
-9.5\% of native RocksDB's in our measurements.
+RocksDB's. Sharing also lowered cost per write for databases that outgrow CPU scaling.
+Two and three 16-core databases on one GPU each wrote faster than native RocksDB on
+32 cores, at 17--20\% lower cost per write. Below about 1.7M writes/s per database,
+native RocksDB on 16 cores remained cheaper.
 
 \section*{Artifact Availability}
 All source code for the RocksDB~11.8 GPU compaction extension, the stateless shared
