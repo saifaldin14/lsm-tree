@@ -1,0 +1,28 @@
+37ef32b8a6a82cfc26b3c89dc4e7ecff  /tmp/sa29ali/drivers/rdma_campaign-e19.py
+d461826b64c5fda6e2f90e6142442c32  /tmp/sa29ali/lsm-e16/build/e-cuda/lsm_compaction_server
+== smoke start Thu Dec 17 09:50:07 PM EST 2026
+r9 repetition 1 service-fair N=1 rate=None: per-database [3247] k ops/s, exits {'db0': 0}
+r9 repetition 1 native-32core N=1 rate=None: per-database [2771] k ops/s, exits {'db0': 0}
+r9 repetition 1 native-16core N=1 rate=None: per-database [2876] k ops/s, exits {'db0': 0}
+== smoke exit 0 Thu Dec 17 09:51:55 PM EST 2026
+/tmp/sa29ali/runs/e19/smoke/e19-smoke.jsonl: 3 records, bad []
+== main start Thu Dec 17 09:51:55 PM EST 2026
+r9 repetition 1 service-fair N=3 rate=None: per-database [2505, 2533, 2049] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0}
+r9 repetition 1 service-fair N=2 rate=None: per-database [2673, 2742] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 1 native-16core N=2 rate=None: per-database [1755, 1777] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 1 native-32core N=1 rate=None: per-database [2101] k ops/s, exits {'db0': 0}
+r9 repetition 1 native-16core N=3 rate=None: per-database [1590, 1593, 1381] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0}
+r9 repetition 1 service-fair N=1 rate=None: per-database [2682] k ops/s, exits {'db0': 0}
+r9 repetition 2 service-fair N=3 rate=None: per-database [2491, 2523, 2048] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0}
+r9 repetition 2 service-fair N=1 rate=None: per-database [2686] k ops/s, exits {'db0': 0}
+r9 repetition 2 native-16core N=3 rate=None: per-database [1583, 1571, 1364] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0}
+r9 repetition 2 native-32core N=1 rate=None: per-database [2099] k ops/s, exits {'db0': 0}
+r9 repetition 2 native-16core N=2 rate=None: per-database [1747, 1782] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 2 service-fair N=2 rate=None: per-database [2685, 2736] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 3 native-16core N=3 rate=None: per-database [1615, 1592, 1374] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0}
+r9 repetition 3 service-fair N=1 rate=None: per-database [2686] k ops/s, exits {'db0': 0}
+r9 repetition 3 native-16core N=2 rate=None: per-database [1746, 1782] k ops/s, exits {'db0': 0, 'db1': 0}
+r9 repetition 3 service-fair N=3 rate=None: per-database [2480, 2537, 2040] k ops/s, exits {'db0': 0, 'db1': 0, 'db2': 0}
+r9 repetition 3 native-32core N=1 rate=None: per-database [2101] k ops/s, exits {'db0': 0}
+r9 repetition 3 service-fair N=2 rate=None: per-database [2677, 2689] k ops/s, exits {'db0': 0, 'db1': 0}
+== main exit 0 Thu Dec 17 10:51:59 PM EST 2026

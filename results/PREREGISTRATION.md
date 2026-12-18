@@ -2603,6 +2603,29 @@ each writing faster than 32-core RocksDB at lower cost per write, at RocksDB's d
 Y-E19b fails, the paper must also state that 16-core RocksDB costs less per write for databases
 whose rate it reaches. If Y-E19a fails, the paper makes no cost claim for sharing.
 
+**Outcome (written 2026-12-17, after the runs; data `data/multiplex/e19/e19-main.jsonl` md5
+988eb32e75cda6b87a10c529e50b1cb9, with the smoke file and `e19_chain.log`; `multiplex/analyze_e19.py`).**
+Smoke test passed; 18 trials, 21:52-22:52, every database exited normally and verified every key, no
+CPU fallback, no guard event. Medians over 3 blocks, drain-inclusive, per database:
+- `service-fair` on 16 cores: 2,655k (N = 1), 2,666k (N = 2) and 2,282k (N = 3) writes/s, at $0.501,
+  $0.324 and $0.310 per billion writes; GPU 48%, 82% and 89% busy; client CPU 3.84-4.36 us per write;
+  slowest p99.9 29.4-33.6 ms; write amplification 4.35-5.58.
+- `native-16core`: 1,690k (N = 2, $0.235) and 1,483k (N = 3, $0.267); 6.49 and 7.38 us per write;
+  slowest p99.9 134.2 and 159.4 ms; write amplification 3.10-3.11.
+- `native-32core`: 2,038k (N = 1, $0.389); 7.95 us per write; p99.9 285.2 ms; write amplification 3.24.
+- In both designs the third database at N = 3, on the slot spanning both NUMA nodes, was the slowest
+  (shared about 2,045k against 2,490-2,535k; native about 1,375k against 1,570-1,615k).
+- **Y-E19a: supported.** Lowest shared cost $0.310 (N = 3) against 32-core native's $0.389 (0.80x);
+  at N = 2, $0.324 (0.83x). Break-even GPU price against 32-core native: $4.26/h (N = 2), $4.95/h
+  (N = 3), against $3.01/h modelled.
+- **Y-E19b: not supported.** $0.310 against 16-core native's $0.235 (N = 2), 1.32x. Break-even GPU
+  price against 16-core native: $1.29/h (N = 2), $1.14/h (N = 3).
+- **Y-E19c: supported.** At N = 2, 2,666k against 32-core native's 2,038k writes/s per database (1.31x).
+- Per the decision rule, the paper may state that 16-core databases sharing one GPU over RDMA each
+  wrote faster than 32-core RocksDB, its fastest configuration here, at 17-20% lower cost per write,
+  at RocksDB's default level-0 shape. It must also state that 16-core RocksDB cost less per write
+  ($0.235) for databases whose rate it reaches (up to 1.69M writes/s per database at N = 2 on pyke).
+
 ## Changes after data collection
 
 - **Cost analysis repriced (2026-11-14; analysis change only, no new runs).** Every cost
