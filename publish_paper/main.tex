@@ -292,7 +292,7 @@ the measurement that shows it.
     R2 & Retry, CPU fallback, drain (\S\ref{sec:worker}) & Worker killed under load: every key verified, recovery in 13\,s (\S\ref{sec:operating}) \\
     R3 & Memory admission, fair queuing (\S\ref{sec:worker}) & No out-of-memory requeues at $K{=}4$; slowest of 8 at 0.95 of fastest; bursts (\S\ref{sec:pays}, \S\ref{sec:operating}) \\
     R4 & GPU compression and checksums (\S\ref{sec:pipeline}) & 2.6--6.5$\times$ less host CPU than partial offload (\S\ref{sec:placement}) \\
-    R5 & One-sided RDMA push (\S\ref{sec:transports}) & 0.013 vs.\ 0.97 CPU-s/GiB over TCP (Table~\ref{tab:transports}) \\
+    R5 & One-sided RDMA push (\S\ref{sec:transports}) & 0.013 vs.\ 0.97 CPU-s/GiB over TCP (\S\ref{sec:transports}) \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -465,7 +465,7 @@ compaction, so corrupted data is never silently rewritten (R2).
 \label{sec:transports}
 
 All transports carry the same serialized request and reply, so the queue and the GPU
-pipeline do not depend on the transport (Table~\ref{tab:transports}). On one host,
+pipeline do not depend on the transport. On one host,
 \texttt{unix://} sends small control messages over a Unix-domain socket and passes a
 \texttt{memfd} shared-memory region once per connection, so block payloads are never
 copied through the kernel. Across hosts, \texttt{rdma://} uses Reliable Connected queue
@@ -480,26 +480,10 @@ database's reply buffer, asking for a larger buffer first if needed. A final
 \texttt{SEND} announces completion; RC ordering guarantees that it arrives after the
 payload.
 
-\begin{table}[t]
-  \centering
-  \footnotesize
-  \setlength{\tabcolsep}{3.5pt}
-  \caption{Transports of the shared worker.}
-  \label{tab:transports}
-  \begin{tabular}{@{}lll@{}}
-    \toprule
-    Transport & Mechanism & Measured behavior \\
-    \midrule
-    \texttt{unix://} & Unix socket + \texttt{memfd} shm & No kernel copy; same host \\
-    \texttt{rdma://} & RC QPs, one-sided WRITE/READ & 91.7\,Gb/s push, 0.013\,CPU-s/GiB \\
-    \texttt{tcp://}  & Length-prefixed TCP sockets & 6.4\,Gb/s, 0.97\,CPU-s/GiB \\
-    \bottomrule
-  \end{tabular}
-\end{table}
 
 RDMA meets R5. Push mode moves 128-MiB requests and replies at 91.7\,Gb/s
 (\texttt{ib\_write\_bw}: 92.6\,Gb/s) and costs the client about 0.013 CPU-seconds per
-GiB, against 0.97 over TCP. Pull mode is limited by \texttt{RDMA READ} to 35\,Gb/s at
+GiB, against 6.4\,Gb/s and 0.97 CPU-seconds per GiB over TCP. Pull mode is limited by \texttt{RDMA READ} to 35\,Gb/s at
 the same size, which is why push is the default. These measurements used a separate
 pair of lab hosts with the same NIC model. By default, a database waits on an RDMA
 completion channel rather than busy-polling, abandons a connection after 120\,s
