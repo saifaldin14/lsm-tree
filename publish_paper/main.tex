@@ -553,36 +553,17 @@ and a worker that crashes mid-run.
 \label{sec:setup}
 
 \paragraph{Database host, worker hosts, and links.}
-Table~\ref{tab:hardware} lists the machines. The main sharing study runs RocksDB on
-a database host with 48 physical cores (96 hardware threads) on two NUMA nodes,
-alternating databases across the nodes. A 100-Gb/s RoCE link (ConnectX-6 Dx,
-92\,Gb/s measured) connects it to a worker host with a 10-core Intel Xeon Silver 4210R
-and an NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition (96\,GiB). Same-host, isolation,
+The sharing studies run RocksDB on a database host with two 24-core Intel Xeon Gold
+5220R sockets (48 physical cores, one NUMA node each), alternating databases across the
+nodes. Its databases live in 94\,GB of memory-backed storage (\texttt{/dev/shm}) or, in
+the durable runs, on its one NVMe drive (Intel SSDPELKX010T8, shared with the operating
+system). A 100-Gb/s RoCE link (ConnectX-6 Dx, 92\,Gb/s measured) connects it to a
+worker host with a 10-core Intel Xeon Silver 4210R, an NVIDIA RTX PRO 6000 Blackwell
+Max-Q Workstation Edition (96\,GiB), and a 477\,GB NVMe drive. Same-host, isolation,
 stage-placement, workload, and SATA experiments run on a four-socket Intel Xeon Gold
-5220 server with an NVIDIA RTX A6000 (48\,GiB) and 94\,GB of memory-backed storage
-(\texttt{/dev/shm}). The TCP study links the 48-core database host over our lab network to the
-RTX A6000 host and a separate CPU host.
-
-\begin{table}[t]
-  \centering
-  \footnotesize
-  \setlength{\tabcolsep}{2.2pt}
-  \caption{Hardware platforms.}
-  \label{tab:hardware}
-  \begin{tabular}{@{}llll@{}}
-    \toprule
-    Role & CPU & GPU / Storage & Link \\
-    \midrule
-    Database host & 48 cores (2 NUMA) & \texttt{/dev/shm} & 100G RoCE \\
-    Worker / NVMe & 10-core Xeon 4210R & RTX PRO 6000 (96G) & 100G RoCE \\
-                  &                    & 477\,GB Toshiba NVMe & (92\,Gb/s) \\
-    Same-host/SATA & 4$\times$ Xeon 5220 & RTX A6000 (48G) & \texttt{unix://} \\
-                   & (4 NUMA nodes)      & \texttt{/dev/shm}, SATA & shm \\
-    TCP study      & 48-core client to   & RTX A6000 / 2--8 CPU & Lab TCP \\
-                   & remote GPU \& CPU   & worker cores & \\
-    \bottomrule
-  \end{tabular}
-\end{table}
+5220 server with an NVIDIA RTX A6000 (48\,GiB), 94\,GB of memory-backed storage, and a
+SATA SSD. The TCP study links the database host over our lab network to the RTX A6000
+host and a separate CPU host.
 
 \paragraph{Workload, trials, and drain-inclusive throughput.}
 Unless noted, each database starts from a verified image of 50 million keys with
@@ -607,8 +588,7 @@ campaigns before running them.
 Runs added afterward are marked exploratory.
 
 \paragraph{Cost model from AWS prices.}
-We price allocated cores and GPUs at AWS EC2 us-east-1 on-demand Linux rates
-(Table~\ref{tab:prices}). Each measured GPU is priced as the cheapest AWS on-demand GPU
+We price allocated cores and GPUs at AWS EC2 us-east-1 on-demand Linux rates. Each measured GPU is priced as the cheapest AWS on-demand GPU
 with at least its memory capacity and bandwidth, minus the instance's physical cores
 at the \texttt{c7i.xlarge} rate (\$0.08925 per core-hour). The 48-GiB RTX A6000 is
 priced as an NVIDIA L40S (\texttt{g6e.xlarge}, \$1.6825/hr net), and the 96-GiB RTX
@@ -628,22 +608,6 @@ experiments. On AWS itself, RDMA is available only through EFA on larger instanc
 such as \texttt{g7e.8xlarge} and \texttt{c7i.48xlarge}, and EFA's SRD transport does not
 preserve the message order that our RDMA path relies on~\cite{awsefa,rdmacoreefa}.
 
-\begin{table}[t]
-  \centering
-  \footnotesize
-  \setlength{\tabcolsep}{3.5pt}
-  \caption{AWS on-demand prices (us-east-1).}
-  \label{tab:prices}
-  \begin{tabular}{@{}llrr@{}}
-    \toprule
-    Resource & EC2 basis & VRAM & Rate (\$/hr) \\
-    \midrule
-    Physical CPU core & \texttt{c7i.xlarge} (2 cores, \$0.1785/hr) & --- & 0.08925 \\
-    RTX A6000 proxy   & L40S (\texttt{g6e.xlarge}, net of 2 cores) & 48\,GiB & 1.6825 \\
-        RTX PRO 6000      & Server Ed.\ (\texttt{g7e.2xlarge}, net of 4 cores) & 96\,GiB & 3.0061 \\
-    \bottomrule
-  \end{tabular}
-\end{table}
 
 \section{Capacity and Cost of Sharing}
 \label{sec:pays}
@@ -878,38 +842,15 @@ offload raised window throughput 1.56$\times$ on 4 cores (748k vs.\ 480k writes/
 1.9--2.0$\times$. Native RocksDB throttled writes up to 5.8\% of the time; with offload,
 under 0.01\%. On 16 cores, p99.9 write latency was 8.9\,ms vs.\ 210\,ms.
 
-\begin{table}[t]
-  \centering
-  \footnotesize
-  \setlength{\tabcolsep}{2.6pt}
-  \caption{One eight-core database at fixed loads.}
-  \label{tab:latency}
-  \begin{tabular}{@{}lrrrrr@{}}
-    \toprule
-    Storage & Load & Share & p99 (ms) & p99.9 (ms) & CPU/write ($\mu$s) \\
-            &      &       & native / offload & native / offload & native / offload \\
-    \midrule
-    Memory & 430k & 51\% & 2.5 / 1.8 & 5.5 / 3.1 & 13.4 / 4.7 \\
-    Memory & 600k & 72\% & 14.2 / 2.6 & 41.9 / 11.0 & 12.0 / 4.6 \\
-    Memory & 770k & 92\% & 142.6 / 13.1 & 251.7 / 26.2 & 10.1 / 4.5 \\
-    \midrule
-    NVMe & 400k & 49\% & 5.5 / 3.1 & 8.9 / 8.1 & 12.6 / 7.5 \\
-    NVMe & 630k & 77\% & 503 / 17.3 & 638 / 336 & 9.7 / 6.0 \\
-    NVMe & 800k & 97\% & 5{,}704 / 1{,}040 & 6{,}174 / 1{,}275 & 8.3 / 5.0 \\
-    \bottomrule
-  \end{tabular}
-\end{table}
 
 \paragraph{Tail latency of one eight-core database.}
-Direct offload shows the same pattern inside one eight-core database
-(Table~\ref{tab:latency}), measured in memory on the A6000 server (five runs) and on
-buffered NVMe on the Blackwell host (two runs), with 60\,s warm-up, 180\,s windows, and
-latency counted from each write's scheduled time. Load shares are of native's measured
-peak, 837k writes/s in memory and 822k on NVMe. At half of native
-RocksDB's peak, offload already lowered p99.9 1.8$\times$. The gap widens with load, as
-native compaction competes with writes for the same cores. At 92\% of peak, offload cut
-p99.9 write latency
-9.6$\times$, from 252 to 26\,ms, while using 2.2$\times$ less CPU per write.
+Direct offload shows the same pattern inside one eight-core database, measured in memory
+on the A6000 server (five runs, 60\,s warm-up, 180\,s windows, latency counted from each
+write's scheduled time) at 51\%, 72\%, and 92\% of native's measured peak of 837k
+writes/s. At half of native RocksDB's peak, offload already lowered p99.9 1.8$\times$
+(5.5 vs.\ 3.1\,ms). The gap widens with load, as native compaction competes with writes
+for the same cores. At 92\% of peak, offload cut p99.9 write latency 9.6$\times$, from
+252 to 26\,ms, while using 2.2$\times$ less CPU per write.
 
 \subsection{Full Offload Against Earlier Designs}
 \label{sec:placement}
@@ -1128,7 +1069,7 @@ delivered 1.70$\times$ native throughput in memory but only 1.02$\times$ on buff
 NVMe. Host CPU per write still fell 41\%, but faster compaction kept level~0 shallower
 (5.6 vs.\ 9.4 files) and raised write amplification from 4.0 to 5.5, which kept the
 drive 88\% busy. At a fixed load of 630k writes/s, 77\% of native's peak, offload kept p99 write latency at 17\,ms vs.\ 503\,ms, although
-its p99.9 still reached 336\,ms vs.\ 638\,ms (Table~\ref{tab:latency}). With four cores on the same drive (two runs per design, 60\,s
+its p99.9 still reached 336\,ms vs.\ 638\,ms (two runs, 60\,s warm-up, 180\,s window). With four cores on the same drive (two runs per design, 60\,s
 warm-up, 180\,s window), the CPU again limited throughput and offload gained
 1.43$\times$. With a synchronous WAL write on every 100-write batch, a four-core SATA
 run with direct I/O gained 1.30$\times$ at half the process CPU, but p99 write latency
