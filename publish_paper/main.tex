@@ -178,7 +178,10 @@ slowest shared database's p99.9 write latency was 48\,ms against native RocksDB'
 half of native's rate, native RocksDB's p99.9 was lower (7.3 vs.\ 11.5\,ms). On an NVMe
 drive, where both designs reach the same peak throughput, direct offload inside one
 database held p99 write latency at 17\,ms at a load where native RocksDB reached
-503\,ms.
+503\,ms. With the WAL on and the shared databases on one NVMe drive, the shared worker
+wrote 1.48$\times$ as fast as native RocksDB with one database and 1.23$\times$ with
+two; with four, the drive became the limit and sharing wrote 0.91$\times$ as fast,
+while its p99 latency at a fixed load stayed below half of native's.
 
 With direct offload on the A6000 server, the design used 1.03--1.20$\times$ native
 RocksDB's energy per write. Its faster compaction raised write amplification on NVMe,
@@ -699,6 +702,15 @@ Attempts at ten and twelve databases filled the database host's 94-GB memory-bac
 storage (the twelve-database attempt, on an earlier transport build, also exhausted the
 worker host's memory), so eight is the largest count we verified.
 
+\paragraph{Databases on two hosts.}
+To test the worker with databases on more than one host, we moved one of the eight
+databases to a second host, the worker's own machine, which reaches the worker over RDMA
+through its NIC. Per-database throughput stayed within 1.3\% of the one-host run (768k
+vs.\ 778k drain-inclusive writes/s), with the GPU 96\% busy and no CPU fallbacks. The
+database on the worker's host averaged 647k writes/s against 785k for the other seven,
+because it shared ten cores with the worker, so the slowest database reached 0.84 of the
+fastest, below the 0.9 we had registered.
+
 \begin{table}[t]
   \centering
   \footnotesize
@@ -1017,9 +1029,10 @@ databases' mean compaction wait from 356 to 51\,ms, yet their worst p99.9 reache
 79.7\,ms. The light database on the other NUMA node stayed at 15.2--17.8\,ms under
 every policy, and a second exploratory run with the same placement but no worker
 process kept node~0 at 23.1\,ms. These runs point to contention on the worker's NUMA
-node rather than to the GPU queue. A rack pool runs the worker on its own host, which
-should remove this contention; we have not yet measured heavy and light databases over
-RDMA (Section~\ref{sec:limitations}).
+node rather than to the GPU queue. With the worker on its own host and the four
+databases sending compaction over RDMA (one fair engine), the light databases' worst
+p99.9 was 28.3\,ms, the same as a light database alone, and every light database met
+its rate; under FIFO it was 32.5\,ms.
 
 \paragraph{Killing the worker under load.}
 To test R2 under load, we killed the worker with \texttt{SIGKILL} 60\,s into the
@@ -1085,7 +1098,7 @@ Read-only C, with no writes, and scan-heavy E, with 5\% updates, stay at
 at least 1.2$\times$ for A and F with uniform keys, and unchanged scan latency).
 
 \paragraph{NVMe and SATA storage.}
-The sharing study keeps data in memory with the WAL disabled. In an eight-core
+The main sharing study keeps data in memory with the WAL disabled. In an eight-core
 direct-offload control on the Blackwell host (120\,s warm-up, 300\,s window), offload
 delivered 1.70$\times$ native throughput in memory but only 1.02$\times$ on buffered
 NVMe. Host CPU per write still fell 41\%, but faster compaction kept level~0 shallower
@@ -1096,6 +1109,32 @@ warm-up, 180\,s window), the CPU again limited throughput and offload gained
 1.43$\times$. With a synchronous WAL write on every 100-write batch, a four-core SATA
 run with direct I/O gained 1.30$\times$ at half the process CPU, but p99 write latency
 rose from 20 to 59\,ms.
+
+\paragraph{Sharing on a durable drive.}
+We repeated the sharing study with the WAL on (no sync per write) and every database on
+the database host's one NVMe drive (20 million keys, 60\,s warm-up, 300\,s window, both
+designs at their four-core settings and RocksDB's default level-0 shape). With one
+database, the shared worker wrote 1.48$\times$ as fast as native RocksDB (811k vs.\
+548k writes/s), and with two, 1.23$\times$. Offload wrote more bytes per write (write
+amplification 4.6 vs.\ 3.6 with one database), so the drive filled first under offload.
+With four databases it was 93\% busy against 76\% for native
+RocksDB, and sharing wrote 0.91$\times$ as fast. Client CPU per write stayed at
+0.56--0.62$\times$ native's. At a fixed load of 70\% of native's rate, the slowest
+shared database's p99 write latency was 0.42--0.55$\times$ native's at every count (109
+vs.\ 252\,ms with four). In a registered follow-up, cutting the worker's output files at
+the next level's file boundaries and raising the shared databases' level-0 trigger to
+16, with native RocksDB at its default, brought four databases to 1.03$\times$ native.
+Because the drive limits throughput, the GPU's share raised cost
+per write on the drive to 3.7--7.0$\times$ native RocksDB's.
+
+\paragraph{A dataset much larger than the block cache.}
+To send reads and compaction I/O to the drive, one database of 100 million keys
+(about 9.3\,GB, 36$\times$ its 256\,MiB block cache) ran on the same NVMe drive with
+direct I/O and the WAL off, sending compaction to the shared worker over RDMA (60\,s
+warm-up, 300\,s window). Write-only, it wrote 1.80$\times$ as fast as native RocksDB
+(840k vs.\ 467k writes/s) with 2.32$\times$ less client CPU per write, with the drive
+68\% busy against 41\%. Under YCSB~A, both designs ran at 55--56k operations/s, and the
+shared worker's p99 read latency was 0.34\,ms against 0.36\,ms.
 
 \paragraph{Sharing over TC\@.}
 Over our lab TCP network, eight databases sent their compaction to the remote GPU
@@ -1131,7 +1170,10 @@ with 24\,GiB needs fewer engines or a memory budget.
 
 \paragraph{Placement and upgrades.}
 Run the worker on its own host. On one host, the worker's CPU and memory traffic raised
-the tail latency of databases on its NUMA node (Section~\ref{sec:operating}). To upgrade
+the tail latency of databases on its NUMA node, and a database on the worker's host
+wrote 18\% slower than its peers (Sections~\ref{sec:pays} and~\ref{sec:operating}).
+With the worker on its own host, light databases kept their solo tail latency. To
+upgrade
 a worker, drain it behind a load balancer. Databases retry on a fresh connection and
 fall back to their own cores only if the retries fail.
 
@@ -1218,12 +1260,14 @@ databases on one host. Network partitions, slow workers, and the loss of several
 remain untested.
 
 \paragraph{In-memory storage and one database host.}
-The sharing results in this paper use memory-backed storage with the WAL disabled and
-run all databases on one database host, and the isolation study runs on one host. The
-cost model omits RDMA NICs and switch ports, which native RocksDB does not need.
-Database-host storage limited the four-core study to eight 50-million-key databases, and
-the 48 cores of the database host limited the large-database study to three 16-core
-databases.
+The capacity and cost results use memory-backed storage with the WAL disabled. Our
+drive-backed sharing runs put every database on one shared NVMe drive, which limited
+throughput from four databases on (Section~\ref{sec:where}); a drive per database
+remains untested. Two database hosts shared the worker in one experiment, with the
+second host also running the worker, and larger racks remain untested. The cost model
+omits RDMA NICs and switch ports, which native RocksDB does not need. Database-host
+storage limited the four-core study to eight 50-million-key databases, and the 48 cores
+of the database host limited the large-database study to three 16-core databases.
 
 \paragraph{Native RocksDB's level-0 shape.}
 Our native baselines use RocksDB's default level-0 shape. A shape tuned for writes
