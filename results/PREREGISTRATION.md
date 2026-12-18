@@ -1772,6 +1772,14 @@ compression code on the server, not in the transport; its cause is not establish
   and a matching pool of about 16 cores ($1.43/h) to cost less than the GPU arm ($3.363/h), so
   Y-E9b fails. The decision rule above stands.
 
+**Gate rerun on f5e4af7 (2026-12-18 11:54-12:20, pyke node 1, load average below 0.1;
+`data/rdma/e9-gates/e9_gates4.out` md5 95cd0ca4778290ab2f1ac6765ec0b637).** Gate 2, merge-thread
+CPU-s/GiB over native's compaction-thread CPU-s/GiB (whole server process in brackets), 4
+repetitions each, no fallbacks: 128 B LZ4 1.00 (1.10), 32 B LZ4 1.05 (1.12): **passed** for both
+LZ4 workloads. 128 B ZSTD 1.34 (1.39), reported, not a gate under the amendment. Gate 3, 17
+recorded 128 B LZ4 requests, 3 repetitions: K = 1, 0.223-0.224 GiB/s; K = 4, 0.830-0.836 (3.7x;
+bar 3.2x); K = 8, 1.573-1.606 (7.1x; bar 6.4x): **passed**. E9 runs.
+
 
 ## Sharing one GPU across databases on durable storage, E10 (registered 2026-12-08, before any E10 run)
 
